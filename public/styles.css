@@ -545,6 +545,20 @@ html[data-theme="dark"] .hex-disk-fill {
 .hx-title { font-weight: 800; font-size: 14px; line-height: 1.2; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
 .hx-sub { font-size: 11px; opacity: 0.92; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
 .hx-overlay .row-actions { margin-top: 4px; }
+/* Buttons on a hexagon wrap into centred rows inside the overlay's middle
+   band, so they can't run into the slanted sides. On desktop they are a size
+   smaller, and four or more split into two balanced rows at .hx-break (the
+   row gap moves into margins so the zero-height break adds none). Phones show
+   one button and "More" at the usual tap size. */
+.hx-overlay .action-group { flex-wrap: wrap; justify-content: center; gap: 6px 5px; max-width: 100%; }
+.hx-overlay .hx-break { display: none; }
+@media (min-width: 721px) {
+  /* .seerr-hex in front so the compact density's .action-group gap can't put the row gap back. */
+  .seerr-hex .hx-overlay .action-group { row-gap: 0; margin-top: 1px; }
+  .hx-overlay .action-group > .btn { margin: 3px 0; }
+  .hx-overlay .action-group .btn.sm { padding: 6px 13px; font-size: 11.5px; min-width: 0; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%); }
+  .hx-overlay .hx-break { display: block; flex-basis: 100%; height: 0; }
+}
 .hx-overlay .progress { width: 78%; background: rgba(255, 255, 255, 0.28); border: none; height: 6px; }
 /* Brighter, solid status pills over the dark poster scrim */
 .hx-overlay .pill { color: #fff; font-weight: 800; text-shadow: none; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }

@@ -191,7 +191,14 @@ export function posterHexCard({ posterUrl, gradient, title, sub, pills = [], pro
   if (progress !== null && progress !== undefined) {
     overlay.appendChild(h('div', { class: 'progress' }, h('span', { style: { width: `${Math.max(0, Math.min(100, Math.round(progress)))}%` } })));
   }
-  if (actions) overlay.appendChild(actions);
+  if (actions) {
+    // Four or more buttons split into two rows, the first the longer one, so
+    // they stay balanced inside the hexagon (.hx-break in styles.css; phones
+    // show one button and "More" instead).
+    const buttons = [...actions.children].filter((el) => el.classList.contains('btn') && !el.classList.contains('ag-more'));
+    if (buttons.length >= 4) buttons[Math.ceil(buttons.length / 2) - 1].after(h('span', { class: 'hx-break', 'aria-hidden': 'true' }));
+    overlay.appendChild(actions);
+  }
   const face = h('div', { class: 'hx-face' }, overlay);
   // Tiles with no click handler (e.g. an empty-state hex) shouldn't look
   // clickable — flag them so the CSS drops the pointer cursor + hover lift.
