@@ -5,6 +5,9 @@ import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { mediaServerFor } from '../lib/mediaServers.js';
 import { wrongMatchesTab, mediaServerSource } from '../lib/plexMatchesUI.js';
 import { tabMediaTranscodes } from '../lib/transcodesUI.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
+import { tabMediaSettings } from '../lib/configMedia.js';
 
 export async function renderMediaServer(root, ctx) {
   const svc = ctx.service;
@@ -19,7 +22,8 @@ export async function renderMediaServer(root, ctx) {
     { id: 'users', label: 'Users', render: (node) => usersTab(node, media, ctx) },
     { id: 'matches', label: 'Wrong matches', render: (node) => wrongMatchesTab(node, mediaServerSource(svc)) },
     { id: 'transcodes', label: 'Transcodes', render: (node) => tabMediaTranscodes(node, ctx) },
-  ], `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'libraries' ? '' : id }) });
+    roleAllows('admin') && !isLocalMode() ? { id: 'settings', label: 'Settings', render: (node) => tabMediaSettings(node, ctx) } : null,
+  ].filter(Boolean), `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'libraries' ? '' : id }) });
   mount(root, bar, body);
 }
 

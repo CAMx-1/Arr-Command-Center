@@ -3,6 +3,9 @@ import { tabSeeding } from '../lib/seedCleanupUI.js';
 import { h, mount, tabs, spinner, skeletonList, empty, toast, fmtBytes, pct, openModal, closeModal } from '../lib/ui.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
+import { tabClientSettings } from '../lib/configClients.js';
 
 // qBittorrent (torrent client) panel — mirrors the SABnzbd view: a transfer
 // stats header, global pause/resume + speed-limit controls, and per-torrent
@@ -43,7 +46,8 @@ export async function renderQbittorrent(root, ctx) {
     { id: 'downloading', label: 'Downloading', render: (c) => tabTorrents(c, qb, ctx, 'downloading') },
     { id: 'completed', label: 'Completed', render: (c) => tabTorrents(c, qb, ctx, 'completed') },
     { id: 'seeding', label: 'Seeding clean-up', render: (c) => tabSeeding(c, qb, ctx) },
-  ], `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'downloading' ? '' : id }) });
+    roleAllows('admin') && !isLocalMode() ? { id: 'settings', label: 'Settings', render: (c) => tabClientSettings(c, ctx) } : null,
+  ].filter(Boolean), `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'downloading' ? '' : id }) });
   mount(root, bar, body);
 }
 

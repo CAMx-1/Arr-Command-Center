@@ -5,9 +5,11 @@ import { quickAddControls, seerrResolver, idResolver } from '../lib/quickAdd.js'
 import { openInArr } from '../app.js';
 import { openSeasonModal, openMovieRequestModal } from './overseerr.js';
 import { normalizeRatings, providersFor, guessRegion } from '../lib/ratings.js';
+import { openPerson, openCollection, titleSection, discoverStatus, discoverUrl, marksChanged } from '../lib/discoverUI.js';
 
 const TMDB_IMG = 'https://image.tmdb.org/t/p/';
-const img = (path, size) => (path ? `${TMDB_IMG}${size}${path}` : null);
+// Discover sends whole image URLs; Seerr sends TMDB paths.
+const img = (path, size) => (!path ? null : /^https?:\/\//.test(path) ? path : `${TMDB_IMG}${size}${path}`);
 
 function findMetadataProvider(ctx) {
   // Seerr (Overseerr/Jellyseerr) exposes rich TMDB data (incl. cast) via its API.
@@ -15,7 +17,10 @@ function findMetadataProvider(ctx) {
 }
 
 // Open a details popout for a movie/show.
-//   opts: { mediaType: 'movie'|'tv', tmdbId, fallback: { title, year, overview, genres, rating, posterUrl } }
+//   opts: { mediaType: 'movie'|'tv', tmdbId, fallback: { title, year, overview, genres, rating, posterUrl }, discover }
+// `discover` (from the Discover page) reads the details through
+// /api/discover, which also brings "More like this". Elsewhere Seerr is
+// asked first, then Discover's TMDB key if there's no Seerr.
 export async function openDetailModal(ctx, opts) {
   const { mediaType, tmdbId, fallback = {} } = opts;
   const body = h('div', {}, spinner());
@@ -23,12 +28,18 @@ export async function openDetailModal(ctx, opts) {
 
   let data = null;
   const provider = findMetadataProvider(ctx);
-  if (provider && tmdbId) {
+  const media = mediaType === 'tv' ? 'tv' : 'movie';
+  const fromDiscover = () => ctx.api.getJson(discoverUrl(`/api/discover/title/${media}/${encodeURIComponent(tmdbId)}`)).catch(() => null);
+  if (tmdbId && opts.discover) data = await fromDiscover();
+  if (!data && provider && tmdbId) {
     try {
-      data = await ctx.api.seerr(provider.key).get(`${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}`);
+      data = await ctx.api.seerr(provider.key).get(`${media}/${tmdbId}`);
     } catch { /* fall back below */ }
   }
-  renderDetail(body, data, fallback, mediaType, !!provider);
+  if (!data && tmdbId && !provider) data = await fromDiscover();
+  if (!body.isConnected) return;
+  renderDetail(body, data, fallback, mediaType, !!(provider || data));
+  hydrateDiscoverExtras(body, ctx, data);
   // Library status + Add/Request actions load after the details so the popup
   // never waits on Sonarr/Radarr.
   const slot = body.querySelector('.detail-actions');
@@ -69,6 +80,7 @@ async function hydrateDetailActions(slot, ctx, { mediaType, tmdbId, data, fallba
   const r = { id: tmdbId, mediaType, title: data && data.title, name: data && data.name, firstAirDate: data && data.firstAirDate };
   const canRequest = provider && (!st || st === 1 || (mediaType === 'tv' && st === 4));
   const request = () => {
+    marksChanged();
     const seerr = ctx.api.seerr(provider.key);
     const c = { service: { key: provider.key } };
     return mediaType === 'tv' ? openSeasonModal(seerr, c, r, title) : openMovieRequestModal(seerr, c, r, title);
@@ -80,7 +92,10 @@ async function hydrateDetailActions(slot, ctx, { mediaType, tmdbId, data, fallba
     resolveItem: provider ? seerrResolver(provider, r) : idResolver({ mediaType, tmdbId, tvdbId, title, year }),
     extraActions: canRequest ? [h('button', { class: 'btn sm', type: 'button', onclick: request }, 'Request via Seerr…')] : [],
   });
-  const statusPill = SEERR_STATUS[st] ? h('span', { class: `pill ${st >= 5 ? 'ok' : 'info'}` }, SEERR_STATUS[st]) : h('span', { class: 'pill info' }, 'Not in library');
+  const mark = data && data.mark;
+  const statusPill = SEERR_STATUS[st] ? h('span', { class: `pill ${st >= 5 ? 'ok' : 'info'}` }, SEERR_STATUS[st])
+    : mark ? h('span', { class: `pill ${mark.state === 'available' ? 'ok' : mark.state === 'partial' ? 'info' : 'warn'}`, title: mark.detail || null }, mark.label)
+      : h('span', { class: 'pill info' }, 'Not in library');
   if (qa.available) { mount(slot, h('div', { class: 'detail-actions-row' }, statusPill, ...qa.actions), qa.panel); return; }
   mount(slot, h('div', { class: 'detail-actions-row' }, statusPill,
     canRequest ? h('button', { class: 'btn sm primary', type: 'button', onclick: request }, requestLabel) : null));
@@ -128,7 +143,7 @@ function renderDetail(root, data, fallback, mediaType, hasProvider) {
   if (cast.length) {
     castEl = h('div', { class: 'detail-section' },
       h('div', { class: 'section-title' }, 'Cast'),
-      h('div', { class: 'cast-strip' }, ...cast.slice(0, 20).map(castCard)),
+      h('div', { class: 'cast-strip' }, ...cast.slice(0, 20).map((p) => castCard(p))),
     );
   } else if (!hasProvider) {
     castEl = h('div', { class: 'detail-section' }, h('div', { class: 'dim', style: { fontSize: '13px' } }, 'Cast info needs a Seerr service configured.'));
@@ -138,12 +153,40 @@ function renderDetail(root, data, fallback, mediaType, hasProvider) {
 
   const actions = h('div', { class: 'detail-actions', 'aria-live': 'polite' });
   const extra = h('div', { class: 'detail-extra', 'aria-live': 'polite' });
-  mount(root, hero, actions, extra, overviewEl, castEl);
+  const collection = data && data.collection && data.collection.id ? h('div', { class: 'detail-section detail-collection' },
+    h('div', { class: 'dc-collection-link' },
+      data.collection.posterPath ? h('img', { src: img(data.collection.posterPath, 'w154'), alt: '', loading: 'lazy' }) : null,
+      h('div', { class: 'row-main' }, h('div', { class: 'dim' }, 'Part of'), h('div', { class: 'row-title' }, data.collection.name)),
+      h('button', { class: 'btn sm', type: 'button', dataset: { collectionId: String(data.collection.id) } }, 'See the collection'))) : null;
+  const more = h('div', { class: 'detail-more' });
+  mount(root, hero, actions, extra, overviewEl, collection, castEl, more);
+}
+
+// Cast pages, the collection and "More like this" (Discover's).
+function hydrateDiscoverExtras(root, ctx, data) {
+  if (!data) return;
+  for (const el of root.querySelectorAll('.cast-card[data-person-id]')) {
+    el.classList.add('clickable');
+    el.setAttribute('role', 'button'); el.tabIndex = 0;
+    const open = () => openPerson(ctx, el.dataset.personId);
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  }
+  const btn = root.querySelector('[data-collection-id]');
+  if (btn) btn.addEventListener('click', () => openCollection(ctx, btn.dataset.collectionId));
+  const more = root.querySelector('.detail-more');
+  const recs = (data.recommendations || []).filter((r) => r && r.id);
+  if (more && recs.length) {
+    discoverStatus().catch(() => null).then((status) => {
+      if (!more.isConnected) return;
+      mount(more, h('div', { class: 'section-title' }, 'More like this'), titleSection(ctx, { status, items: recs, first: 12, step: 12, small: true }));
+    });
+  }
 }
 
 function castCard(person) {
   const photo = img(person.profilePath, 'w185');
-  return h('div', { class: 'cast-card' },
+  return h('div', { class: 'cast-card', dataset: person.id ? { personId: String(person.id) } : null, title: person.id ? `${person.name}: films and series` : null },
     photo ? h('img', { class: 'cast-photo', src: photo, alt: '', loading: 'lazy', onerror: function () { this.replaceWith(h('div', { class: 'cast-photo placeholder' }, '')); } }) : h('div', { class: 'cast-photo placeholder' }, ''),
     h('div', { class: 'cast-name' }, person.name),
     person.character ? h('div', { class: 'cast-char' }, person.character) : null,

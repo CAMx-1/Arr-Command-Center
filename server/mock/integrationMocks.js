@@ -4,6 +4,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { mountPlexConfigMock } from './configMocks.js';
 
 export const INTEGRATION_MOCK_PORTS = {
   truenas: 16443, unraid: 18088, portainer: 19443, glances: 16120, pihole: 18053, adguard: 13000, syncthing: 18384, navidrome: 14533, pulsarr: 13003, whisparr: 16969, unpackerr: 15656, speedtest: 18765, plex: 32499,
@@ -465,6 +466,7 @@ export function makePlex() {
   ];
   const emptied = [];
   app.locals.emptied = emptied;
+  mountPlexConfigMock(app, { sections: SECTIONS });
   app.put('/library/sections/:id/emptyTrash', (req, res) => { if (!SECTIONS.some((x) => x.key === req.params.id)) return res.status(404).send('Not found'); emptied.push(req.params.id); res.send(''); });
   app.get('/', (req, res) => res.json(mc({ friendlyName: 'Demo Plex', machineIdentifier: 'mock-plex', version: '1.41.0.8992', platform: 'Linux', platformVersion: '6.8', myPlexUsername: 'demo-owner' })));
   app.get('/library/sections/:id/refresh', (req, res) => {

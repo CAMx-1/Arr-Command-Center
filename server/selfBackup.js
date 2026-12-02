@@ -53,8 +53,9 @@ export const PARTS = [
   { id: 'security', label: 'Two-factor sign-in, passkeys and sign-in alerts', ns: ['twoFactor', 'signInDevices'] },
   { id: 'notifications', label: 'Notification channels, push devices and categories, weekly digest, chat bot and incoming webhooks', ns: ['notifyChannels', 'pushPrefs', 'vapid', 'vapidSubject', 'pushSubscriptions', 'digest', 'bot', 'webhooks'] },
   { id: 'automation', label: 'Automation (queue cleaner and hunting)', ns: ['automation'] },
+  { id: 'discover', label: 'Discover: the TMDB key and where titles come from', ns: ['discover'] },
   { id: 'personal', label: 'Links, and the settings that follow each person', ns: ['links', 'userPrefs'] },
-  { id: 'history', label: 'History: disk space and library growth, activity log and login log', ns: ['diskSnapshots', 'diskAlertState', 'librarySnapshots', 'activity', 'loginLog'], adds: true },
+  { id: 'history', label: 'History: disk space and library growth, activity log, login log and settings changed', ns: ['diskSnapshots', 'diskAlertState', 'librarySnapshots', 'activity', 'loginLog', 'configHistory'], adds: true },
 ];
 const PART = Object.fromEntries(PARTS.map((p) => [p.id, p]));
 export const BACKED_UP = PARTS.flatMap((p) => p.ns || []);
@@ -192,6 +193,15 @@ const CLEAN = {
   librarySnapshots: (v) => objOf(v),
   activity: (v) => (Array.isArray(v) ? v.filter(isObj).slice(0, ACTIVITY_CAP).map((x) => plain(x)) : []),
   loginLog: (v) => (Array.isArray(v) ? v.filter(isObj).slice(0, 200).map((x) => plain(x)) : []),
+  configHistory: (v) => (Array.isArray(v) ? v.filter((e) => isObj(e) && typeof e.id === 'string' && /^[a-f0-9]{8,64}$/.test(e.id) && typeof e.at === 'string' && Array.isArray(e.changes)).slice(0, 500).map((x) => plain(x)) : []),
+  discover: (v) => {
+    if (!isObj(v)) return undefined;
+    const out = {};
+    if (typeof v.tmdbKey === 'string' && /^[A-Za-z0-9._-]{20,400}$/.test(v.tmdbKey)) out.tmdbKey = v.tmdbKey;
+    if (['auto', 'tmdb', 'seerr'].includes(v.source)) out.source = v.source;
+    if (typeof v.language === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(v.language)) out.language = v.language;
+    return out;
+  },
 };
 const NS_LABEL = { notifyChannels: 'notification channels', userPrefs: 'saved settings', digest: 'the weekly digest', twoFactor: 'two-factor', plexUsers: 'users' };
 
@@ -244,9 +254,13 @@ export function summary(id, services, d) {
       return `queue cleaner ${isObj(a.queueCleaner) && a.queueCleaner.enabled ? 'on' : 'off'}, hunting ${isObj(a.hunting) && a.hunting.enabled ? 'on' : 'off'}`;
     }
     case 'personal': return `${plural(count(d.links), 'link')}, saved settings for ${plural(count(d.userPrefs), 'person', 'people')}`;
+    case 'discover': {
+      const x = isObj(d.discover) ? d.discover : {};
+      return `${x.tmdbKey ? 'a TMDB key' : 'no TMDB key'}, titles from ${x.source === 'tmdb' ? 'TMDB' : x.source === 'seerr' ? 'Seerr' : 'TMDB or Seerr'}`;
+    }
     case 'history': {
       const days = Math.max(0, ...Object.values(isObj(d.diskSnapshots) ? d.diskSnapshots : {}).map((s) => (isObj(s) && Array.isArray(s.history) ? s.history.length : 0)));
-      return `${plural(days, 'day')} of disk readings, ${plural(count(d.activity), 'activity entry', 'activity entries')}, ${plural(count(d.loginLog), 'sign-in')}`;
+      return `${plural(days, 'day')} of disk readings, ${plural(count(d.activity), 'activity entry', 'activity entries')}, ${plural(count(d.loginLog), 'sign-in')}${count(d.configHistory) ? `, ${plural(count(d.configHistory), 'settings change')}` : ''}`;
     }
     default: return '';
   }
@@ -275,6 +289,7 @@ const JOIN = {
   diskAlertState: (b, h) => ({ ...b, ...(isObj(h) ? h : {}) }),
   activity: (b, h) => joinLog(b, h, (e) => `${e.at}|${e.user}|${e.method}|${e.action}`, (e) => Date.parse(e.at) || 0, ACTIVITY_CAP),
   loginLog: (b, h) => joinLog(b, h, (e) => `${e.at}|${e.user}|${e.ip}`, (e) => Number(e.at) || 0, 200),
+  configHistory: (b, h) => joinLog(b, h, (e) => e.id, (e) => Date.parse(e.at) || 0, 500),
 };
 // What a namespace holds after restoring (undefined: removed).
 function nextValue(ns, read, here) {

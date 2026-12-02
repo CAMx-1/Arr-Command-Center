@@ -368,7 +368,9 @@ async function tabDiscover(root, seerr, ctx) {
     doSearch();
   });
 
-  mount(root, h('div', { class: 'search-row' }, input), results, popular);
+  mount(root, h('div', { class: 'search-row' }, input),
+    h('div', { class: 'dim', style: { margin: '8px 0 0', fontSize: '13px' } }, h('a', { href: '#/discover' }, 'Browse trending, popular and upcoming titles, genres, studios and networks in Discover ›')),
+    results, popular);
   setTimeout(() => input.focus(), 50);
 
   // Load the popular quick-add list.

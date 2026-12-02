@@ -33,9 +33,12 @@ export const MOCK_PORTS = {
   maintainerr: 16246,
   tdarr: 18265,
   prowlarr: 19696,
+  tmdb: 13900,
 };
 
 import { createMockFs, sonarrDemoFs, radarrDemoFs, lidarrDemoFs } from './mockFs.js';
+import { mediaManagementDefaults, parseRelease, mountArrConfigMock, mountQualitySizeMock, mountProwlarrConfigMock, mountBazarrConfigMock, QBIT_PREFS, mountQbitConfigMock, SAB_CATEGORIES, sabCategoryCall, TRANSMISSION_SESSION, mountMediaServerConfigMock } from './configMocks.js';
+import { makeTmdb, mountSeerrDiscoverMock, seerrDetails } from './tmdbMock.js';
 import { INTEGRATION_MOCK_PORTS, makePortainer, makeGlances, makePihole, makeAdguard, makeSyncthing, makeNavidrome, makePulsarr, makeUnraid, makeTruenasServer, makeUnpackerr, makeSpeedtest, makePlex } from './integrationMocks.js';
 import { DEMO_TAUTULLI_USERS, demoHistoryPage, demoPosterSvg } from './yearHistory.js';
 Object.assign(MOCK_PORTS, INTEGRATION_MOCK_PORTS);
@@ -154,6 +157,7 @@ function mountManualImportMock(app, { kind, candidates, getQueue, setQueue, libr
     { id: 6, quality: { id: 19, name: 'Bluray-2160p' }, title: 'Bluray-2160p', minSize: 102, maxSize: 1000 },
   ];
   app.get('/api/v3/qualitydefinition', (req, res) => res.json(qualities));
+  mountQualitySizeMock(app, qualities);
   const isVideo = (n) => /\.(mkv|mp4|avi|m4v|ts)$/i.test(n);
   const walkVideos = (dir) => { const out = []; const walk = (d) => { for (const c of (fs && fs.children(d)) || []) { if (c.type === 'file') { if (isVideo(c.name)) out.push(c); } else walk(c.path); } }; walk(dir); return out; };
   const UNKNOWN_Q = { quality: { id: 0, name: 'Unknown', source: 'unknown', resolution: 0 }, revision: { version: 1, real: 0, isRepack: false } };
@@ -769,12 +773,15 @@ function makeSonarr(opts = {}) {
     const name = String(req.query.path || title).split('/').pop().replace(/\.[^.]+$/, '');
     const m = /S(\d+)E(\d+)/i.exec(name);
     const g = /-([A-Za-z0-9]+)$/.exec(name);
-    res.json({ title, parsedEpisodeInfo: { releaseGroup: g && !/^(DL|RIP)$/i.test(g[1]) ? g[1] : null, seasonNumber: m ? Number(m[1]) : 0, episodeNumbers: m ? [Number(m[2])] : [] } });
+    const full = parseRelease('series', title, { formats: app.locals.formats, library: () => series });
+    // A release name (no file extension, as the release tester sends): the fuller parse.
+    if (full && !req.query.path && !/\.(mkv|mp4|avi|m4v|ts)$/i.test(title)) return res.json(full);
+    res.json({ ...(full || {}), title, parsedEpisodeInfo: { ...((full && full.parsedEpisodeInfo) || {}), releaseGroup: g && !/^(DL|RIP)$/i.test(g[1]) ? g[1] : null, seasonNumber: m ? Number(m[1]) : 0, episodeNumbers: m ? [Number(m[2])] : [] } });
   });
   app.get('/api/v3/episodefile', (req, res) => { const s = series.find((x) => x.id === Number(req.query.seriesId)); res.json(s ? filesFor(s) : []); });
-  let mediaManagementTv = { id: 1, recycleBin: opts.series ? '' : '/Volumes/Media/.recycle', recycleBinCleanupDays: 7, copyUsingHardlinks: !opts.series, rescanAfterRefresh: opts.cleanupDemo ? 'afterManual' : 'always' };
+  let mediaManagementTv = { ...mediaManagementDefaults('series'), id: 1, recycleBin: opts.series ? '' : '/Volumes/Media/.recycle', recycleBinCleanupDays: 7, copyUsingHardlinks: !opts.series, rescanAfterRefresh: opts.cleanupDemo ? 'afterManual' : 'always' };
   app.get('/api/v3/config/mediamanagement', (req, res) => res.json(mediaManagementTv));
-  app.put('/api/v3/config/mediamanagement', (req, res) => { mediaManagementTv = { ...mediaManagementTv, ...req.body }; res.status(202).json(mediaManagementTv); });
+  app.put(['/api/v3/config/mediamanagement', '/api/v3/config/mediamanagement/:id'], (req, res) => { mediaManagementTv = { ...mediaManagementTv, ...req.body, id: 1 }; res.status(202).json(mediaManagementTv); });
   mountManualImportMock(app, {
     fs, recycled: recycledTv, episodeFiles: { get length() { return episodeFiles.length; }, filter: (fn) => episodeFiles.map((ef) => { const s = series.find((x) => x.id === ef.seriesId); return s ? Object.assign(ef, { path: `${s.path}/${ef.relativePath}` }) : ef; }).filter(fn), find: (fn) => episodeFiles.find(fn), indexOf: (x) => episodeFiles.indexOf(x), splice: (...a) => episodeFiles.splice(...a), push: (x) => episodeFiles.push(x) },
     kind: 'series', library: () => series, getQueue: () => queue, setQueue: (q) => { queue = q; },
@@ -867,7 +874,8 @@ function mountArrLibraryExtras(app, kind, state) {
     : { id: 1, renameMovies: true, replaceIllegalCharacters: true, colonReplacementFormat: 'dash', standardMovieFormat: '{Movie CleanTitle} ({Release Year}) {Quality Full}', movieFolderFormat: '{Movie CleanTitle} ({Release Year})' };
   if (state.variant === 'b') naming = kind === 'series' ? { ...naming, standardEpisodeFormat: '{Series Title} - {season:0}x{episode:00} - {Episode Title}' } : { ...naming, standardMovieFormat: '{Movie CleanTitle} ({Release Year}) {Edition Tags} [{Quality Full}][{MediaInfo VideoDynamicRangeType}]' };
   app.get('/api/v3/config/naming', (req, res) => res.json(naming));
-  app.put('/api/v3/config/naming', (req, res) => { naming = { ...naming, ...req.body, id: 1 }; res.status(202).json(naming); });
+  app.put(['/api/v3/config/naming', '/api/v3/config/naming/:id'], (req, res) => { naming = { ...naming, ...req.body, id: 1 }; res.status(202).json(naming); });
+  mountArrConfigMock(app, { kind, variant: state.variant });
   // Delay profiles (the default one has order 2147483647 and no tags).
   let delays = [{ id: 1, enableUsenet: true, enableTorrent: true, preferredProtocol: 'usenet', usenetDelay: 0, torrentDelay: state.variant === 'b' ? 120 : 60, bypassIfHighestQuality: true, bypassIfAboveCustomFormatScore: false, minimumCustomFormatScore: 0, order: 2147483647, tags: [] }];
   if (state.variant !== 'b') delays.push({ id: 2, enableUsenet: true, enableTorrent: false, preferredProtocol: 'usenet', usenetDelay: 30, torrentDelay: 0, bypassIfHighestQuality: true, order: 1, tags: [2] });
@@ -1122,9 +1130,15 @@ function makeRadarr(opts = {}) {
     res.json({});
   });
   app.get('/api/v3/moviefile', (req, res) => { const m = movies.find((x) => x.id === Number(req.query.movieId)); res.json(m && m.movieFile ? [m.movieFile] : []); });
-  let mediaManagement = { id: 1, rescanAfterRefresh: 'always', recycleBin: opts.movies ? '' : '/Volumes/Movies/.recycle', recycleBinCleanupDays: 7, deleteEmptyFolders: false, autoUnmonitorPreviouslyDownloadedMovies: false, copyUsingHardlinks: !opts.movies };
+  let mediaManagement = { ...mediaManagementDefaults('movie'), id: 1, rescanAfterRefresh: 'always', recycleBin: opts.movies ? '' : '/Volumes/Movies/.recycle', recycleBinCleanupDays: 7, deleteEmptyFolders: false, autoUnmonitorPreviouslyDownloadedMovies: false, copyUsingHardlinks: !opts.movies };
   app.get('/api/v3/config/mediamanagement', (req, res) => res.json(mediaManagement));
-  app.put('/api/v3/config/mediamanagement', (req, res) => { mediaManagement = { ...mediaManagement, ...req.body }; res.status(202).json(mediaManagement); });
+  app.put(['/api/v3/config/mediamanagement', '/api/v3/config/mediamanagement/:id'], (req, res) => { mediaManagement = { ...mediaManagement, ...req.body, id: 1 }; res.status(202).json(mediaManagement); });
+  // Parse, for the release tester.
+  app.get('/api/v3/parse', (req, res) => {
+    const title = String(req.query.title || '');
+    if (!title) return res.json(null);
+    res.json(parseRelease('movie', title, { formats: app.locals.formats, library: () => movies }) || { title });
+  });
   mountManualImportMock(app, {
     fs, recycled,
     kind: 'movie', library: () => movies, getQueue: () => queue, setQueue: (q) => { queue = q; },
@@ -1203,6 +1217,7 @@ function makeOverseerr() {
     tagline: 'Every demo has its hero.', status: 'Released', posterPath: null, backdropPath: null, credits: { cast: mockCast },
     watchProviders: [{ iso_3166_1: 'US', link: 'https://www.themoviedb.org/movie/1/watch?locale=US', flatrate: [{ id: 8, name: 'Netflix', logoPath: null, displayPriority: 1 }, { id: 15, name: 'Hulu', logoPath: null, displayPriority: 2 }], rent: [{ id: 2, name: 'Apple TV', logoPath: null, displayPriority: 3 }], buy: [{ id: 2, name: 'Apple TV', logoPath: null, displayPriority: 3 }, { id: 10, name: 'Amazon Video', logoPath: null, displayPriority: 4 }] }],
 
+    ...(seerrDetails('movie', Number(req.params.id)) || {}),
     ...(tmdbDetails[Number(req.params.id)] || {}),
   }));
   app.get('/api/v1/tv/:id', (req, res) => res.json({
@@ -1213,6 +1228,7 @@ function makeOverseerr() {
     mediaInfo: { status: 4, seasons: [{ seasonNumber: 1, status: 5 }] },
     externalIds: { tvdbId: 371028 },
     credits: { cast: mockCast },
+    ...(seerrDetails('tv', Number(req.params.id)) || {}),
     ...(tmdbDetails[Number(req.params.id)] || {}),
   }));
   app.get('/api/v1/request', (req, res) => {
@@ -1238,6 +1254,13 @@ function makeOverseerr() {
     if (req.params.action === 'approve') r.status = 2;
     if (req.params.action === 'decline') r.status = 3;
     res.json(r);
+  });
+  mountSeerrDiscoverMock(app, {
+    mediaInfo: (type, id) => {
+      const r = requests.find((x) => x.media && x.media.tmdbId === id && x.type === type);
+      if (r) return { status: r.media.status || 2 };
+      return [786892, 533535].includes(id) && type === 'movie' ? { status: 5 } : id === 95396 && type === 'tv' ? { status: 5 } : null;
+    },
   });
   app.get('/api/v1/discover/trending', (req, res) => res.json({ page: 1, totalPages: 1, totalResults: 4, results: [
     { id: 533535, mediaType: 'movie', title: 'Deadpool & Wolverine', overview: 'Wade teams up with Wolverine.', releaseDate: '2024-07-24', voteAverage: 7.7, posterPath: null, mediaInfo: { status: 5 } },
@@ -1313,13 +1336,16 @@ function makeSab() {
   });
   app.get('/__debug', (req, res) => res.json({ cf: cfSeen.sabnzbd || null }));
   const misc = { no_dupes: 0, no_smart_dupes: 0, dupes_propercheck: 1, complete_dir: '/downloads/complete', download_dir: '/downloads/incomplete', history_retention_option: 'all' };
+  const sabCategories = SAB_CATEGORIES.map((c) => ({ ...c }));
   app.all('/api', (req, res) => {
     const mode = req.query.mode;
     if (mode === 'version') return res.json({ version: '4.3.2' });
     if (mode === 'get_config') {
       if (req.query.section === 'misc') return res.json({ config: { misc: req.query.keyword ? { [req.query.keyword]: misc[req.query.keyword] } : { ...misc } } });
-      return res.json({ config: { misc: { ...misc }, categories: [{ name: '*', dir: '', pp: '3' }, { name: 'tv', dir: 'tv', pp: '' }, { name: 'movies', dir: 'movies', pp: '' }] } });
+      if (req.query.section === 'categories') return res.json({ config: { categories: sabCategories.map((c) => ({ ...c })) } });
+      return res.json({ config: { misc: { ...misc }, categories: sabCategories.map((c) => ({ ...c })) } });
     }
+    if ((mode === 'set_config' || mode === 'del_config') && req.query.section === 'categories') return res.json(sabCategoryCall(req.query, sabCategories));
     if (mode === 'set_config') {
       if (req.query.section !== 'misc' || !(req.query.keyword in misc)) return res.json({ status: false, error: 'Unknown setting' });
       misc[req.query.keyword] = /^\d+$/.test(String(req.query.value)) ? Number(req.query.value) : req.query.value;
@@ -1500,6 +1526,7 @@ function makeProwlarr() {
     { id: 2, name: 'Radarr', implementation: 'Radarr', syncLevel: 'fullSync', tags: [], fields: [{ name: 'baseUrl', value: 'http://radarr:7878' }, { name: 'syncCategories', value: [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060] }] },
     { id: 3, name: 'Radarr 4K', implementation: 'Radarr', syncLevel: 'addOnly', tags: [], fields: [{ name: 'baseUrl', value: 'http://radarr-4k:7879' }, { name: 'syncCategories', value: [2000, 2045] }] },
   ];
+  mountProwlarrConfigMock(app, { indexers, apps });
   const failing = new Set([3]);
   let commandId = 100;
   app.get('/api/v1/indexer', (req, res) => res.json(indexers));
@@ -1687,6 +1714,7 @@ function makeBazarr() {
     res.json(enabledOnly ? languages.filter((l) => l.enabled) : languages);
   });
   app.get('/api/system/languages/profiles', (req, res) => res.json(profiles));
+  mountBazarrConfigMock(app, { profiles });
 
   // ---- Actions (demo: mutate state so the UI feels live) ----
   // Subtitle searches. These mirror real Bazarr: PATCH /api/movies and
@@ -1842,15 +1870,19 @@ function makeQbittorrent() {
     return res.status(403).send('Forbidden');
   });
   app.get('/__debug', (req, res) => res.json({ cf: cfSeen.qbittorrent || null }));
-  // Preferences: only the "run external program" settings are modelled.
-  const prefs = { autorun_enabled: false, autorun_program: '', autorun_on_torrent_added_enabled: false, autorun_on_torrent_added_program: '' };
+  // Preferences: the "run external program" settings, plus what Configure edits.
+  const prefs = { ...QBIT_PREFS, autorun_enabled: false, autorun_program: '', autorun_on_torrent_added_enabled: false, autorun_on_torrent_added_program: '' };
   app.locals.prefs = prefs;
   app.get('/api/v2/app/preferences', (req, res) => res.json(prefs));
   app.post('/api/v2/app/setPreferences', (req, res) => {
     let j; try { j = JSON.parse(req.body.json || '{}'); } catch { return res.status(400).send('Bad json'); }
-    for (const [k, v] of Object.entries(j)) if (k in prefs) prefs[k] = typeof prefs[k] === 'string' ? String(v).trim() : !!v;
+    for (const [k, v] of Object.entries(j)) {
+      if (!(k in prefs)) continue;
+      prefs[k] = typeof prefs[k] === 'string' ? String(v).trim() : typeof prefs[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : prefs[k]) : !!v;
+    }
     res.send('');
   });
+  mountQbitConfigMock(app, { getTorrents: () => torrents });
 
   app.post('/api/v2/auth/login', (req, res) => {
     const { username, password } = req.body || {};
@@ -1908,6 +1940,7 @@ function makeTransmission() {
   app.use(express.json());
   const sessionId = 'mock-transmission-session';
   let dlLimit = 0; let upLimit = 0;
+  const session = { ...TRANSMISSION_SESSION };
   let torrents = [
     { id: 1, hashString: 'tr-a1', name: 'Fedora-Workstation.iso', status: 4, percentDone: 0.56, rateDownload: 7340032, rateUpload: 65536, eta: 420, totalSize: 4294967296, leftUntilDone: 1889785610, uploadRatio: 0.12, error: 0, errorString: '', isStalled: false, peersConnected: 18, labels: ['linux'] },
     { id: 2, hashString: 'tr-b2', name: 'Big Buck Bunny', status: 6, percentDone: 1, rateDownload: 0, rateUpload: 262144, eta: -1, totalSize: 355566592, leftUntilDone: 0, uploadRatio: 2.3, error: 0, errorString: '', isStalled: false, peersConnected: 4, labels: ['movies'] },
@@ -1929,13 +1962,18 @@ function makeTransmission() {
       const ids = Array.isArray(args.ids) ? args.ids : [args.ids];
       return torrents.filter((torrent) => ids.includes(torrent.id) || ids.includes(torrent.hashString));
     };
-    if (method === 'session-get') return res.json({ result: 'success', arguments: { version: '4.0.6', 'rpc-version': 17, 'speed-limit-down': dlLimit, 'speed-limit-down-enabled': dlLimit > 0, 'speed-limit-up': upLimit, 'speed-limit-up-enabled': upLimit > 0 } });
+    if (method === 'session-get') return res.json({ result: 'success', arguments: { ...session, version: '4.0.6', 'rpc-version': 17, 'speed-limit-down': dlLimit, 'speed-limit-down-enabled': dlLimit > 0, 'speed-limit-up': upLimit, 'speed-limit-up-enabled': upLimit > 0 } });
     if (method === 'session-stats') return res.json({ result: 'success', arguments: { activeTorrentCount: torrents.filter((t) => t.status === 4 || t.status === 6).length, downloadSpeed: torrents.reduce((n, t) => n + t.rateDownload, 0), pausedTorrentCount: torrents.filter((t) => t.status === 0).length, torrentCount: torrents.length, uploadSpeed: torrents.reduce((n, t) => n + t.rateUpload, 0) } });
     if (method === 'torrent-get') return res.json({ result: 'success', arguments: { torrents: selected() } });
     if (method === 'torrent-start') { selected().forEach((t) => { t.status = t.percentDone >= 1 ? 6 : 4; }); return res.json({ result: 'success', arguments: {} }); }
     if (method === 'torrent-stop') { selected().forEach((t) => { t.status = 0; t.rateDownload = 0; t.rateUpload = 0; }); return res.json({ result: 'success', arguments: {} }); }
     if (method === 'torrent-remove') { const remove = new Set(selected().map((t) => t.hashString)); torrents = torrents.filter((t) => !remove.has(t.hashString)); return res.json({ result: 'success', arguments: {} }); }
-    if (method === 'session-set') { dlLimit = args['speed-limit-down-enabled'] ? Number(args['speed-limit-down']) || 0 : 0; upLimit = args['speed-limit-up-enabled'] ? Number(args['speed-limit-up']) || 0 : 0; return res.json({ result: 'success', arguments: {} }); }
+    if (method === 'session-set') {
+      if ('speed-limit-down-enabled' in args || 'speed-limit-down' in args) dlLimit = args['speed-limit-down-enabled'] ? Number(args['speed-limit-down']) || 0 : 0;
+      if ('speed-limit-up-enabled' in args || 'speed-limit-up' in args) upLimit = args['speed-limit-up-enabled'] ? Number(args['speed-limit-up']) || 0 : 0;
+      for (const [k, v] of Object.entries(args)) if (k in session) session[k] = v;
+      return res.json({ result: 'success', arguments: {} });
+    }
     return res.json({ result: `method not found: ${method}`, arguments: {} });
   });
   return app;
@@ -2040,8 +2078,8 @@ function makeMediaServer(kind) {
   });
   app.get('/System/Info', (req, res) => res.json({ ServerName: `${isEmby ? 'Emby' : 'Jellyfin'} Mock`, Version: isEmby ? '4.9.0.30' : '10.10.7', Id: `${kind}-server` }));
   app.get('/Library/VirtualFolders', (req, res) => res.json([
-    { Name: 'Movies', CollectionType: 'movies', ItemId: `${kind}-movies`, Locations: ['/media/movies'] },
-    { Name: 'TV Shows', CollectionType: 'tvshows', ItemId: `${kind}-tv`, Locations: ['/media/tv'] },
+    { Name: 'Movies', CollectionType: 'movies', ItemId: `${kind}-movies`, Locations: ['/media/movies'], LibraryOptions: cfgMock.libraryOptionsFor(`${kind}-movies`) },
+    { Name: 'TV Shows', CollectionType: 'tvshows', ItemId: `${kind}-tv`, Locations: ['/media/tv'], LibraryOptions: cfgMock.libraryOptionsFor(`${kind}-tv`) },
   ]));
   app.use(express.json());
   // The library as Sonarr/Radarr see it (same folders as the demo apps).
@@ -2117,10 +2155,12 @@ function makeMediaServer(kind) {
   app.get('/Sessions', (req, res) => res.json([
     { Id: `${kind}-session`, UserName: 'cameron', Client: isEmby ? 'Emby Theater' : 'Jellyfin Web', DeviceName: 'Living Room', NowPlayingItem: items[0], PlayState: { IsPaused: false, PositionTicks: 24000000000 }, TranscodingInfo: { VideoCodec: 'h264', Bitrate: 8000000 } },
   ]));
-  app.get('/Users', (req, res) => res.json([
+  const accounts = [
     { Id: `${kind}-admin`, Name: 'cameron', PrimaryImageTag: 'user1', LastLoginDate: new Date(now - 3600000).toISOString(), Policy: { IsAdministrator: true, IsDisabled: false } },
     { Id: `${kind}-guest`, Name: 'Guest', LastLoginDate: new Date(now - 86400000).toISOString(), Policy: { IsAdministrator: false, IsDisabled: false } },
-  ]));
+  ];
+  app.get('/Users', (req, res) => res.json(accounts));
+  const cfgMock = mountMediaServerConfigMock(app, { kind, users: accounts });
   app.get(['/Items/:id/Images/Primary', '/Users/:id/Images/Primary'], (req, res) => res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="#334155"/><text x="50%" y="50%" fill="white" text-anchor="middle">MEDIA</text></svg>'));
   return app;
 }
@@ -3525,6 +3565,7 @@ export function startMockServices() {
     ['whisparr', makeSonarr({ instanceName: 'Whisparr (mock)' }), MOCK_PORTS.whisparr],
     ['unraid', makeUnraid(), MOCK_PORTS.unraid],
     ['truenas', makeTruenasServer(), MOCK_PORTS.truenas],
+    ['tmdb', makeTmdb(), MOCK_PORTS.tmdb],
   ];
   const servers = [];
   for (const [name, app, port] of defs) {

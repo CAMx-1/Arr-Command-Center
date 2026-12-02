@@ -2,6 +2,9 @@ import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, p
 import { liveRefresh } from '../lib/live.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
+import { tabClientSettings } from '../lib/configClients.js';
 
 export async function renderSabnzbd(root, ctx) {
   const svc = ctx.service;
@@ -12,7 +15,8 @@ export async function renderSabnzbd(root, ctx) {
   const bar = tabs(body, [
     { id: 'queue', label: 'Queue', render: (c) => tabQueue(c, sab, ctx) },
     { id: 'history', label: 'History', render: (c) => tabHistory(c, sab, ctx) },
-  ], `tabs-${svc.key}`);
+    roleAllows('admin') && !isLocalMode() ? { id: 'settings', label: 'Settings', render: (c) => tabClientSettings(c, ctx) } : null,
+  ].filter(Boolean), `tabs-${svc.key}`);
   mount(root, bar, body);
 }
 

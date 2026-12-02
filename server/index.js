@@ -11,7 +11,8 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, publicConfig, localFallbackConfig, ALLOWED_SERVICE_TYPES, saveServiceToDisk, removeServiceFromDisk, configWritable, createServiceWriter, isInsecureExposure, buildServiceUpdate } from './config.js';
 import { createProxyRouter, pingService, serviceRequest, serviceGet, liveClientFetch, qbitApi } from './proxy.js';
-import { startMockServices } from './mock/mockServices.js';
+import { startMockServices, MOCK_PORTS } from './mock/mockServices.js';
+import { MOCK_TMDB_KEY } from './mock/tmdbMock.js';
 import { createPlexAuth } from './plexAuth.js';
 import * as store from './store.js';
 import * as plex from './plex.js';
@@ -31,6 +32,8 @@ import { createSelfBackup } from './selfBackup.js';
 import { createRecapNotice } from './recapNotice.js';
 import { createPosterLinks, posterHandler } from './recapPosters.js';
 import { createActivityLog } from './activity.js';
+import { createConfigHistory } from './configHistory.js';
+import { createDiscover } from './discover.js';
 import { createServiceAccess, pushFilter } from './serviceAccess.js';
 import { discover, cleanHosts, localSubnets, DEFAULT_PORTS, freeKey } from './discovery.js';
 import { createIndexerSend } from './indexerSend.js';
@@ -298,6 +301,38 @@ app.use('/api/account/prefs', userPrefs.router);
 app.use('/api/account', plexAuth.account);
 app.get('/api/activity', (req, res) => res.json(activity.list(req.query)));
 app.delete('/api/activity', (req, res) => { activity.clear(); res.json({ ok: true }); });
+// Settings changed through Configure, so they can be undone (admins; roles.js).
+const configHistory = createConfigHistory({ store });
+app.get('/api/config-history', (req, res) => res.json(configHistory.list({ service: req.query.service ? String(req.query.service) : '', limit: req.query.limit })));
+app.post('/api/config-history', express.json({ limit: '512kb' }), (req, res) => {
+  const svc = (cfg.services || {})[req.body && req.body.service];
+  const out = configHistory.add(req.body, { services: cfg.services, user: req.plexUser || 'admin', serviceLabel: svc && svc.label });
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.json(out.entry);
+});
+// Discover: TMDB (key kept here) or Seerr, with library and request marks.
+// Reading is open to every role; the TMDB key is admin-only (roles.js).
+const browseTitles = createDiscover({
+  cfg, store, allowed: (role, key) => serviceAccess.allowed(role, key),
+  ...(cfg.mock ? { tmdbBase: `http://127.0.0.1:${MOCK_PORTS.tmdb}/3`, imageBase: `http://127.0.0.1:${MOCK_PORTS.tmdb}/t/p/`, defaultKey: MOCK_TMDB_KEY } : {}),
+});
+const discoverRoute = (fn) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (req.query.fresh === '1') browseTitles.forget(seeing(req));
+    res.json(await fn(req, seeing(req)));
+  } catch (e) { res.status(e.status && e.status < 600 ? e.status : 502).json({ error: e.message }); }
+};
+app.get('/api/discover/status', discoverRoute((req, role) => browseTitles.status(role)));
+app.get('/api/discover/list', discoverRoute((req, role) => browseTitles.list(req.query, role)));
+app.get('/api/discover/browse', discoverRoute((req, role) => browseTitles.browse(req.query, role)));
+app.get('/api/discover/genres', discoverRoute((req, role) => browseTitles.genres(req.query, role)));
+app.get('/api/discover/search', discoverRoute((req, role) => browseTitles.search(req.query, role)));
+app.get('/api/discover/title/:media/:id', discoverRoute((req, role) => browseTitles.title(req.params.media, req.params.id, role)));
+app.get('/api/discover/collection/:id', discoverRoute((req, role) => browseTitles.collection(req.params.id, role)));
+app.get('/api/discover/person/:id', discoverRoute((req, role) => browseTitles.person(req.params.id, role)));
+app.get('/api/discover/settings', discoverRoute(() => browseTitles.readSettings()));
+app.put('/api/discover/settings', express.json({ limit: '4kb' }), discoverRoute((req) => browseTitles.saveSettings(req.body || {})));
 app.use('/api/users', stepUp.app('changing roles'));
 mountUserRoutes(app, plexAuth, { plex, cfg });
 // Back up Arr Command Center itself (admin only; "Confirm it's you" with two-factor).
@@ -652,6 +687,11 @@ app.get('/api/plex/shares', async (req, res) => { res.set('Cache-Control', 'no-s
 app.post('/api/plex/shares', express.json({ limit: '4kb' }), async (req, res) => { try { await plex.plexShareInvite(cfg, req.body || {}); res.json({ ok: true }); } catch (e) { plexErr(res, e); } });
 app.put('/api/plex/shares/:id', express.json({ limit: '4kb' }), async (req, res) => { try { await plex.plexShareUpdate(cfg, req.params.id, (req.body || {}).libraries); res.json({ ok: true }); } catch (e) { plexErr(res, e); } });
 app.delete('/api/plex/shares/:id', async (req, res) => { try { await plex.plexShareRemove(cfg, req.params.id); res.json({ ok: true }); } catch (e) { plexErr(res, e); } });
+// Library settings and the maintenance window, for Configure (admins; roles.js).
+app.get('/api/plex/prefs/library/:key', async (req, res) => { res.set('Cache-Control', 'no-store'); try { res.json(await plex.plexLibraryPrefs(cfg, req.params.key)); } catch (e) { plexErr(res, e); } });
+app.put('/api/plex/prefs/library/:key', express.json({ limit: '32kb' }), async (req, res) => { try { res.json(await plex.setPlexLibraryPrefs(cfg, req.params.key, (req.body || {}).values)); } catch (e) { plexErr(res, e); } });
+app.get('/api/plex/prefs/server', async (req, res) => { res.set('Cache-Control', 'no-store'); try { res.json(await plex.plexServerPrefs(cfg)); } catch (e) { plexErr(res, e); } });
+app.put('/api/plex/prefs/server', express.json({ limit: '32kb' }), async (req, res) => { try { res.json(await plex.setPlexServerPrefs(cfg, (req.body || {}).values)); } catch (e) { plexErr(res, e); } });
 
 // Imported in Sonarr/Radarr but not showing in Plex (or with fewer episodes).
 app.get('/api/plex/missing', async (req, res) => {

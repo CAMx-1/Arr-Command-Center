@@ -17,6 +17,7 @@ import { openDuplicates } from '../lib/duplicates.js';
 import { openExistingFolders } from '../lib/existingFoldersUI.js';
 import { openUntracked } from '../lib/untrackedUI.js';
 import { openRepeatDownloads } from '../lib/repeatDownloadsUI.js';
+import { arrSettingsSection, openReleaseTester, openCopyProfile } from '../lib/configArr.js';
 
 const HEALTH_CLS = { error: 'down', warning: 'warn', notice: 'info' };
 // Health checks that Fix paths can resolve: missing root folders and items
@@ -79,12 +80,14 @@ export async function tabSystem(root, arr, ctx, kind) {
         h('button', { class: 'btn sm', title: `Videos ${ctx.service.label} doesn’t track: in ${kind === 'series' ? 'show' : 'movie'} folders, and leftover downloads in root folders`, onclick: () => openUntracked(arr, ctx, kind) }, '🧩 Untracked files'),
         h('button', { class: 'btn sm', title: 'What was downloaded more than once, why, and the settings behind it', onclick: () => openRepeatDownloads(arr, ctx, kind) }, '🔁 Repeat downloads'),
         h('button', { class: 'btn sm', title: 'Where the space goes, largest titles and growth', onclick: () => openInsights(arr, ctx, kind) }, '📊 Insights'),
+        h('button', { class: 'btn sm', title: `How ${ctx.service.label} reads a release name, and how each quality profile scores it`, onclick: () => openReleaseTester(ctx, ctx.service) }, '🧪 Release tester'),
         h('button', { class: 'btn sm', title: 'Entries that waste searches or clutter the library, with bulk fixes', onclick: () => openTidyUp(arr, ctx, kind) }, 'Tidy up'),
         kind === 'movie' ? h('button', { class: 'btn sm', title: 'Trilogies and franchises you’ve started but not finished', onclick: () => openCollections(arr, ctx) }, 'Collections') : null,
         h('button', { class: 'btn sm', title: 'Titles nobody is likely to miss, to win back disk space', onclick: () => import('../lib/spacePlannerUI.js').then((m) => m.openSpacePlanner(ctx)) }, 'Free up space'),
         roleAllows('admin') ? h('button', { class: 'btn sm', title: 'Read-only checks: folders, download clients, hard links, Prowlarr sync', onclick: () => import('../lib/setupDoctorUI.js').then((m) => m.openSetupDoctor(ctx, { service: ctx.service.key })) }, 'Setup doctor') : null,
         sameTypeInstances(ctx).length ? h('button', { class: 'btn sm', title: 'Compare profiles, formats, naming and more with another instance', onclick: () => openCompare(arr, ctx) }, '⇄ Compare with…') : null,
       ),
+      roleAllows('admin') && !isLocalMode() ? arrSettingsSection(ctx, ctx.service, { reload }) : null,
       h('div', { class: 'section-title' }, 'Health'),
       (health && health.length)
         ? h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
@@ -132,7 +135,7 @@ export async function tabSystem(root, arr, ctx, kind) {
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Tags'),
       tagsSection(tags, arr, reload, kind),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Quality profiles'),
-      profilesSection(profiles, formats, arr, reload),
+      profilesSection(profiles, formats, arr, reload, ctx),
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '16px' } },
         h('div', { class: 'section-title', style: { margin: '0', flex: '1' } }, 'Custom formats'),
         roleAllows('admin') && !isLocalMode() ? h('button', { class: 'btn sm', onclick: () => openTrashSync(arr, ctx, kind, reload) }, 'Sync from TRaSH Guides…') : null),
@@ -260,12 +263,12 @@ export function blocklistSection(first, arr, reload) {
 
 // Quality profiles (read-only): allowed qualities, cutoff, upgrades and the
 // custom format scores. Tap a profile for the full breakdown.
-function profilesSection(profiles, formats, arr, reload) {
+function profilesSection(profiles, formats, arr, reload, ctx) {
   const list = profiles || [];
   if (!list.length) return h('div', { class: 'dim' }, 'No quality profiles.');
   return h('div', { class: 'list' }, ...list.map((p) => {
     const sum = profileSummary(p, formats);
-    return h('div', { class: 'row clickable', role: 'button', tabindex: '0', onclick: () => openProfile(sum, p, formats, arr, reload) },
+    return h('div', { class: 'row clickable', role: 'button', tabindex: '0', onclick: () => openProfile(sum, p, formats, arr, reload, ctx) },
       h('div', { class: 'row-main' },
         h('div', { class: 'row-title', style: { fontSize: '14px' } }, p.name),
         h('div', { class: 'meta-line', style: { marginTop: '2px' } },
@@ -279,8 +282,9 @@ function profilesSection(profiles, formats, arr, reload) {
   }));
 }
 
-function openProfile(sum, profile, formats, arr, reload) {
+function openProfile(sum, profile, formats, arr, reload, ctx) {
   const canEdit = roleAllows('admin');
+  const canCopy = canEdit && ctx && !isLocalMode() && sameTypeInstances(ctx).length > 0;
   const sec = (t) => h('div', { class: 'section-title', style: { margin: '14px 0 6px' } }, t);
   openModal({
     title: sum.name,
@@ -298,6 +302,7 @@ function openProfile(sum, profile, formats, arr, reload) {
       canEdit ? null : h('p', { class: 'dim settings-copy' }, 'Only admins can edit profiles.')),
     footer: h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', width: '100%' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Close'),
+      canCopy ? h('button', { class: 'btn', title: 'Copy this profile, with the custom formats it scores, to another instance', onclick: () => openCopyProfile(ctx, ctx.service, { profileId: profile.id }) }, 'Copy to…') : null,
       canEdit ? h('button', { class: 'btn primary', onclick: () => editProfile(profile, formats, arr, reload) }, 'Edit') : null),
   });
 }

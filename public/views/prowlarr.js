@@ -4,6 +4,8 @@ import { isLocalMode } from '../lib/connections.js';
 import { h, mount, tabs, spinner, skeletonList, empty, toast, fmtBytes, fmtRelative, timeEl, debounce, openModal, closeModal, confirmModal } from '../lib/ui.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { tabProwlarrSettings } from '../lib/configApps.js';
 
 // Live Prowlarr (v1 API) panel. Indexers, manual search, history, health.
 // Shows a friendly "not configured" state until a baseUrl + API key are set in
@@ -32,7 +34,8 @@ export async function renderProwlarr(root, ctx) {
     { id: 'health', label: 'Health', render: (c) => tabIndexerHealth(c, ctx, px) },
     { id: 'search', label: 'Search', render: (c) => tabSearch(c, ctx, px) },
     { id: 'history', label: 'History', render: (c) => tabHistory(c, ctx, px) },
-  ], `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'indexers' ? '' : id }) });
+    roleAllows('admin') && !isLocalMode() ? { id: 'settings', label: 'Settings', render: (c) => tabProwlarrSettings(c, ctx) } : null,
+  ].filter(Boolean), `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'indexers' ? '' : id }) });
   mount(root, bar, body);
 }
 

@@ -468,6 +468,9 @@ AUDIOBOOKSHELF_... AUTOBRR_... MAINTAINERR_... TDARR_... INDEXER_...
 `TELEGRAM_API_BASE` points the chat-request bot at a self-hosted Telegram Bot API server
 (default `https://api.telegram.org`).
 
+`TMDB_API_KEY` gives Discover a TMDB key (API key or read access token) when none is saved in
+Settings → Services → Discover.
+
 Env values **override** the matching value in `config.json`.
 
 ---
@@ -636,8 +639,8 @@ internal traffic typically bypasses Cloudflare Access — in that case just omit
 **Back up Arr Command Center** (Settings → System, admins) — one file with your services and
 their API keys, users and roles and the services each role sees, two-factor and passkeys,
 notification channels, push devices and categories, the weekly digest, the chat bot, incoming
-webhook addresses, automation, links, everyone's saved settings, and the history behind the
-disk forecast, the activity log and the login log. The file is encrypted with a passphrase you
+webhook addresses, automation, Discover's TMDB key, links, everyone's saved settings, and the
+history behind the disk forecast, the activity log, the login log and Settings changed. The file is encrypted with a passphrase you
 choose (at least 10 characters). Nobody can open it without the passphrase, and a lost passphrase
 can't be recovered. Not in the file: `config.json`'s sign-in settings, port and disks, and who's
 signed in. **Restore** opens a backup and shows, part by part, what's in it and what's here now;
@@ -1017,6 +1020,56 @@ allowed qualities, cutoff and format scores, and a custom format's name, rename 
 each condition's value, negate and required (System tab). Reordering qualities and adding
 or removing conditions still happen in Sonarr/Radarr.
 
+**Discover** (the compass in the sidebar; server mode) — what's trending this week, popular,
+coming soon and top rated, for everything or just movies or series, and browsing by genre,
+studio, TV network or keyword (search for any studio or keyword). Each list shows 24 titles as a
+honeycomb like the Overview's, and **More** shows the next 24; **Hex**, **List** and **Table**
+switch the view for every list (the table sorts by any column and starts in the list's own
+order), and the choice is kept. Year, original language and rating filters apply to every list,
+and the address keeps them, so a filtered list can be bookmarked. Every title is marked **In
+library**, **Partly there** or **Requested**, from every Sonarr and Radarr the person can see
+and from Seerr's requests; the mark's tooltip says where (for example "In Radarr (4K)" or
+"Waiting for approval in Seerr").
+A title's page adds cast (each person opens their own page of films and series, marked the same
+way), the collection it belongs to and "More like this". A collection page shows how many of its
+films you have and **Request the rest** requests every missing one in Seerr, or adds them to
+Radarr with the quality profile and root folder you pick when there's no Seerr. Single titles
+are requested through Seerr's own dialogs (seasons, folder, profile), or added to Sonarr or
+Radarr. Titles come from TMDB directly when there's a TMDB key (Settings → Services →
+Discover, or `TMDB_API_KEY`; the API key or the read access token both work, and the key stays
+on the server), or from Seerr when it's connected. Settings can force one or the other.
+Guests can browse; requesting needs the user role.
+
+**Configure your apps' settings** (admins; server mode) — change app settings without opening
+each app:
+- **Sonarr and Radarr** (System tab → Settings): naming, media management, quality sizes, and
+  **anything else** the API offers (General, UI, download clients, indexers, connections, import
+  lists, remote path mappings, profiles, tags…) edited as JSON. **Copy a quality profile** to
+  another instance creates the custom formats it scores that the other instance doesn't have
+  (matched by name), and can replace a profile of the same name. The **Release tester**
+  (Maintenance, for everyone) shows how Sonarr or Radarr reads a release name (title,
+  episodes, quality, group, languages, which library title it matches), the custom formats it
+  matches, and how each quality profile scores it and whether it would be accepted.
+- **Prowlarr** (Settings tab): sync profiles, each app's sync level, **Sync now**, and each
+  indexer's priority and sync profile.
+- **Bazarr** (System → Language profiles → Edit): languages, subtitle types, cutoff and
+  must (not) contain words of each profile; add or delete profiles.
+- **Download clients** (Settings tab): qBittorrent categories, alternative speed limits and
+  their schedule, seeding limits and every other preference as JSON; SABnzbd categories
+  (folder, processing, priority); Transmission's alternative speed schedule and seeding limits.
+- **Jellyfin and Emby** (Settings tab): each user's permissions and libraries, each library's
+  options, scheduled task times, and the server configuration as JSON. **Plex** (Server tab):
+  each library's settings and the maintenance window (the hours and the tasks Plex runs).
+
+Every change is reviewed first as the exact list of fields it changes, before → after; nothing
+else is sent. Applying reads the setting again and refuses if anything changed since you opened
+it, then shows what changed. Changes are kept on the server (Settings → Admin → Settings changed,
+or History next to each setting), and **Undo** puts the old values back if those fields still
+hold what the change set. Passwords, API keys and tokens show as ‹hidden› in forms, JSON and
+reviews, keep their value unless you type a new one, and are never stored in the history (a
+change to one can't be undone from there). The app's own API key, which the proxy keeps from
+browsers, is never sent back. The history keeps the last 500 changes.
+
 **Roles in the UI** — users and guests don't see buttons they can't use (deletes for users;
 any change for guests). The server still enforces every rule.
 
@@ -1042,7 +1095,9 @@ any change for guests). The server still enforces every rule.
   Folders and Logs tabs for admins (see [Chaptarr and other Readarr-compatible apps](#chaptarr-and-other-readarr-compatible-apps)).
 - **Wanted** tab — Missing + Cutoff Unmet, with per-item search.
 - **System** tab — health checks, disk space, quality profiles, tags (view/create/delete),
-  blocklist (view/remove), and commands.
+  blocklist (view/remove), and commands. Sonarr and Radarr also get a Settings section
+  (naming, media management, quality sizes, copying profiles, any setting as JSON) and the
+  Release tester; see Configure under Features.
 - **Bulk operations** — multi-select across the library for bulk monitor, search, delete,
   and **bulk tag** add/remove.
 

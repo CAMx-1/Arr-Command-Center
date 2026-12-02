@@ -3,6 +3,9 @@ import { h, mount, tabs, skeletonList, empty, toast, fmtBytes, pct, openModal, c
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { downloadClientFor } from '../lib/downloadClients.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
+import { tabClientSettings, clientHasSettings } from '../lib/configClients.js';
 
 const GRADIENT = {
   flood: 'linear-gradient(160deg, #0891b2, #083344)',
@@ -29,10 +32,11 @@ export async function renderDownloadClient(root, ctx) {
   if (!svc.configured) { ctx.setActions(); return mount(root, notConfigured(svc)); }
   const adapter = downloadClientFor(ctx.api, svc);
   const body = h('div', {});
-  const bar = tabs(body, adapter.tabs.map((tab) => ({
+  const settings = roleAllows('admin') && !isLocalMode() && clientHasSettings(svc) ? [{ id: 'settings', label: 'Settings', render: (container) => tabClientSettings(container, ctx) }] : [];
+  const bar = tabs(body, [...adapter.tabs.map((tab) => ({
     ...tab,
     render: (container) => renderTab(container, adapter, ctx, tab),
-  })), `tabs-${svc.key}`);
+  })), ...settings], `tabs-${svc.key}`);
   mount(root, bar, body);
 }
 

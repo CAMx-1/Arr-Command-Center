@@ -254,6 +254,8 @@ export function classifyLocalPath(pathname) {
     || pathname.startsWith('/api/trash/')
     || pathname.startsWith('/api/insights/')
     || pathname === '/api/activity'
+    || pathname === '/api/config-history'
+    || pathname.startsWith('/api/discover/')
     || pathname.startsWith('/api/backups/')
     || pathname.startsWith('/api/webhooks')
     || pathname.startsWith('/api/setup/')

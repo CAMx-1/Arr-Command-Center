@@ -138,6 +138,9 @@ const ADMIN_ROUTES = [
   /^\/api\/plex\/library\/[^/]+\/emptyTrash$/,
   /^\/api\/users(\/|$)/,
   /^\/api\/activity$/,
+  /^\/api\/config-history$/,
+  /^\/api\/plex\/prefs(\/|$)/, // library and server settings (the server's own hold its token)
+  /^\/api\/discover\/settings(\/|$)/, // the TMDB key
   /^\/api\/digest(\/|$)/,
   /^\/api\/bot(\/|$)/,
   /^\/api\/backups(\/|$)/,
@@ -237,6 +240,8 @@ export function classifyProxyRequest(type, method, subPath, query = {}, body = n
       if (/^app\/(version|webapiversion|buildinfo|defaultsavepath)$/.test(rest)) return 'read';
       if (/^(app|auth)\//.test(rest)) return 'admin';
       if (/^torrents\/delete$/.test(rest)) return 'delete';
+      // Categories carry the save paths Sonarr and Radarr rely on.
+      if (/^torrents\/(createcategory|editcategory|removecategories)$/.test(rest)) return 'admin';
       return read ? 'read' : 'write';
     }
     case 'transmission': {
@@ -281,11 +286,13 @@ export function classifyProxyRequest(type, method, subPath, query = {}, body = n
     }
     case 'jellyfin':
     case 'emby': {
+      // Emby (and older Jellyfin) also answer under /emby/ and /mediabrowser/.
+      const lower = path.toLowerCase().replace(/^(emby|mediabrowser)\//, '');
       if (/^(system\/(configuration|logs)|auth\/keys|startup|environment)/.test(lower)) return 'admin';
       // Playback Reporting's raw SQL endpoint and Identify (re-matching) are admin-only.
-      if (/^(emby\/)?(user_usage_stats(\/|$)|items\/remotesearch\/apply)/.test(lower)) return 'admin';
+      if (/^(user_usage_stats(\/|$)|items\/remotesearch\/apply)/.test(lower)) return 'admin';
       if (read) return 'read';
-      if (/^(users|system|auth|plugins|packages|repositories|scheduledtasks|devices|notifications\/admin)(\/|$)/.test(lower)) return 'admin';
+      if (/^(users|system|auth|plugins|packages|repositories|scheduledtasks|devices|notifications\/admin|library\/(virtualfolders|mediafolders))(\/|$)/.test(lower)) return 'admin';
       if (/^sessions\/[^/]+\/(playing|system|command)/.test(lower)) return 'admin';
       if (m === 'DELETE') return 'delete';
       return 'write';

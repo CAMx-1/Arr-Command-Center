@@ -400,6 +400,73 @@ export async function plexLibraryAction(cfg, sectionKey, action) {
   if (!r.ok) throw new Error(`Plex HTTP ${r.status}`);
 }
 
+// ------------------------------------------------------- settings (Configure)
+// A library's settings, and the server's maintenance window and tasks. Of the
+// server's own settings only these are read or changed here: the others
+// include the token and other secrets.
+const SERVER_PREF = /^Butler/;
+const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+
+function settingsOf(d, only) {
+  const list = (d && d.MediaContainer && d.MediaContainer.Setting) || [];
+  return list.filter((s) => s && typeof s.id === 'string' && !s.hidden && (!only || only.test(s.id)))
+    .map((s) => ({ id: s.id, label: s.label || s.id, summary: s.summary || '', type: s.type || 'text', default: s.default, value: s.value, enumValues: s.enumValues || '', group: s.group || '', advanced: !!s.advanced }));
+}
+
+// The query string for new values, checked against each setting's type.
+export function prefsQuery(settings, values) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw badRequest('Send { values }');
+  const byId = new Map(settings.map((s) => [s.id, s]));
+  const qs = new URLSearchParams();
+  for (const [id, v] of Object.entries(values)) {
+    const s = byId.get(id);
+    if (!s) throw badRequest(`Unknown setting: ${id}`);
+    let out;
+    if (s.type === 'bool') { if (typeof v !== 'boolean') throw badRequest(`${s.label}: on or off`); out = v ? '1' : '0'; }
+    else if (s.type === 'int') { if (!Number.isInteger(v)) throw badRequest(`${s.label}: a whole number`); out = String(v); }
+    else if (s.type === 'double') { if (typeof v !== 'number' || !Number.isFinite(v)) throw badRequest(`${s.label}: a number`); out = String(v); }
+    else { if (typeof v !== 'string' || v.length > 2000) throw badRequest(`${s.label}: text`); out = v; }
+    if (s.enumValues) {
+      const allowed = String(s.enumValues).split('|').map((p) => p.split(':')[0]);
+      if (!allowed.includes(out) && !(s.type === 'bool')) throw badRequest(`${s.label}: not one of the choices`);
+    }
+    qs.set(id, out);
+  }
+  return qs;
+}
+
+const sectionKeyOk = (k) => /^\d{1,9}$/.test(String(k));
+
+export async function plexLibraryPrefs(cfg, key) {
+  if (!sectionKeyOk(key)) throw badRequest('Bad library');
+  const { t, base, cid } = await plexBase(cfg);
+  return { key: String(key), settings: settingsOf(await pj(`${base}/library/sections/${key}/prefs`, t, cid)) };
+}
+
+export async function plexServerPrefs(cfg) {
+  const { t, base, cid } = await plexBase(cfg);
+  return { settings: settingsOf(await pj(`${base}/:/prefs`, t, cid), SERVER_PREF) };
+}
+
+async function plexPut(cfg, path, qs) {
+  const { t, base, cid } = await plexBase(cfg);
+  if (![...qs.keys()].length) return;
+  const r = await fetch(`${base}${path}?${qs}`, { method: 'PUT', headers: { 'X-Plex-Token': t, 'X-Plex-Client-Identifier': cid } });
+  if (!r.ok) throw Object.assign(new Error(`Plex HTTP ${r.status}`), { status: r.status === 400 ? 400 : 502 });
+}
+
+export async function setPlexLibraryPrefs(cfg, key, values) {
+  const { settings } = await plexLibraryPrefs(cfg, key);
+  await plexPut(cfg, `/library/sections/${key}/prefs`, prefsQuery(settings, values));
+  return plexLibraryPrefs(cfg, key);
+}
+
+export async function setPlexServerPrefs(cfg, values) {
+  const { settings } = await plexServerPrefs(cfg);
+  await plexPut(cfg, '/:/prefs', prefsQuery(settings, values));
+  return plexServerPrefs(cfg);
+}
+
 async function machineIdOf(cfg) {
   const { t, base, cid } = await plexBase(cfg);
   const d = await pj(`${base}/identity`, t, cid);

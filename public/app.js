@@ -10,6 +10,8 @@ import { orderServices, isHidden, pinnedServices, CALENDAR_PIN } from './lib/ser
 // Calendar glyph shared by the bottom bar and the all-services sheet.
 export const calendarIcon = () => h('span', { class: 'cal-nav-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="8" cy="14" r="1" fill="currentColor"/><circle cx="12" cy="14" r="1" fill="currentColor"/><circle cx="16" cy="14" r="1" fill="currentColor"/></svg>' });
 const CALENDAR_ENTRY = { key: 'calendar', pin: CALENDAR_PIN, label: 'Calendar', isCalendar: true };
+// Compass glyph for Discover (sidebar and the all-services sheet).
+const discoverIcon = (size = 30) => h('span', { class: 'cal-nav-ic discover-ic', html: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z"/></svg>` });
 import { splitHive, flyoutLayout } from './lib/hiveLayout.js';
 import { hiveSignature, statusDotClass } from './lib/hiveState.js';
 import { cachedGet, configurePersistence, indexedDbBackend, revalidating, clearPersistedCache } from './lib/cache.js';
@@ -36,6 +38,7 @@ import { renderSettings } from './views/settings.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderListenarr } from './views/listenarr.js';
 import { renderCleanup } from './views/cleanup.js';
+import { renderDiscover } from './views/discover.js';
 import { openDetailModal } from './views/detail.js';
 import { fetchNotifications, getLastSeen, markSeen, notifKind } from './lib/notifications.js';
 import * as push from './lib/push.js';
@@ -250,6 +253,11 @@ async function navigate() {
     return renderCalendar(els.view, ctx);
   }
 
+  if (route === 'discover') {
+    els.title.textContent = 'Discover';
+    return renderDiscover(els.view, ctx);
+  }
+
   const svc = state.services.find((s) => s.key === route);
   if (!svc) {
     els.title.textContent = 'Not found';
@@ -326,6 +334,7 @@ function buildHive() {
   const isMobile = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 720px)').matches;
   const cells = [];
   cells.push({ kind: 'home', active: route === 'home', title: 'Home', icon: hiveImg('/icons/home-icon.png'), onClick: () => { location.hash = '#/home'; } });
+  if (!isLocalMode()) cells.push({ kind: 'discover', active: route === 'discover', title: 'Discover', icon: discoverIcon(), onClick: () => { location.hash = '#/discover'; } });
   // Nav order: default puts Seerr (overseerr) right below Home; the saved order
   // (from Settings) overrides it. On desktop, hidden services become an empty
   // slot in place; on mobile they (and the empty "add" slots) are omitted.
@@ -758,6 +767,7 @@ function renderAllServicesGrid() {
     // all-services overlay (consuming its history entry + releasing the scroll
     // lock) before opening the shared Search modal.
     item('Search', false, h('span', { class: 'allsvc-search-ic', html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' }), () => openSearch()),
+    isLocalMode() ? null : item('Discover', route === 'discover', discoverIcon(26), () => { location.hash = '#/discover'; }),
     ...nav.map((svc) => { const meta = serviceMeta(svc); const st = state.status[svc.key]; return item(svc.label, route === svc.key, svcIcon(meta.logo, meta.emoji || '', 24), () => { location.hash = `#/${svc.key}`; }, st ? (st.ok ? 'ok' : 'down') : '', svc); }),
     item('Calendar', route === 'calendar', calendarIcon(), () => { location.hash = '#/calendar'; }),
     item('Cleanup', route === 'cleanup', h('span', { class: 'cal-nav-ic', html: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>' }), () => { location.hash = '#/cleanup'; }),

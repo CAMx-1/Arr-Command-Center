@@ -6,6 +6,9 @@ import { cachedGet } from '../lib/cache.js';
 import { movieSearchPath, seriesSearchPath, episodeSearchPaths, SEARCH_ALL_WANTED_PATHS } from '../lib/bazarrSearch.js';
 import { summarize, searchPaths, hasLang } from '../lib/subtitleReport.js';
 import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
+import { openBazarrProfiles } from '../lib/configApps.js';
+import { openConfigHistory } from '../lib/configureUI.js';
 
 // Bazarr (subtitle manager) panel. Mirrors the Sonarr/Radarr/Prowlarr layout:
 // tabbed sections, a Hex/List toggle, stat-hex headers, and a filter bar that
@@ -563,8 +566,12 @@ async function tabSystem(root, ctx, bz) {
         : h('div', { class: 'dim' }, 'No languages enabled.'),
     );
 
+    const canConfigure = roleAllows('admin') && !isLocalMode();
     const profileCard = h('div', { class: 'card' },
-      h('h3', {}, 'Language Profiles'),
+      h('div', { class: 'cfg-card-title' }, h('h3', {}, 'Language Profiles'),
+        canConfigure ? h('span', { class: 'cfg-card-actions' },
+          h('button', { class: 'btn sm', type: 'button', onclick: () => openConfigHistory(ctx, { service: ctx.service.key }) }, 'History'),
+          h('button', { class: 'btn sm primary', type: 'button', onclick: () => openBazarrProfiles(ctx, ctx.service, { onDone: () => tabSystem(root, ctx, bz) }) }, 'Edit')) : null),
       (Array.isArray(profiles) && profiles.length)
         ? h('div', { class: 'list' }, ...profiles.map((p) => h('div', { class: 'row' },
             h('div', { class: 'row-main' },

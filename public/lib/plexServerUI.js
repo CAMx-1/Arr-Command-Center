@@ -4,11 +4,15 @@
 import { h, mount, skeletonList, empty, toast, fmtRelative } from './ui.js';
 import { api } from './api.js';
 import { roleAllows } from './roleUi.js';
+import { isLocalMode } from './connections.js';
+import { openPlexSetting } from './configMedia.js';
+import { openConfigHistory } from './configureUI.js';
 
 const TYPE = { movie: 'Movie library', show: 'TV library', artist: 'Music library', photo: 'Photo library' };
 const when = (unix) => (unix ? fmtRelative(new Date(unix * 1000).toISOString()) : 'never');
 
-export function tabServer(root) {
+export function tabServer(root, ctx) {
+  const canConfigure = !!(ctx && ctx.service) && roleAllows('admin') && !isLocalMode();
   const load = async (quiet = false) => {
     if (!quiet) mount(root, skeletonList(3));
     let d;
@@ -25,11 +29,12 @@ export function tabServer(root) {
         if (trash.dataset.armed !== '1') { trash.dataset.armed = '1'; trash.textContent = 'Empty trash?'; return; }
         act(trash, lib, 'emptyTrash', `Emptied the trash in ${lib.title}`);
       } }, 'Empty trash');
+      const settings = canConfigure ? h('button', { class: 'btn sm', 'data-needs': 'admin', title: 'This library’s settings in Plex', onclick: () => openPlexSetting(ctx, ctx.service, `plexlib:${lib.key}`) }, 'Settings') : null;
       return h('div', { class: 'row' },
         h('div', { class: 'row-main' },
           h('div', { class: 'row-title', style: { fontSize: '14px' } }, lib.title, ' ', h('span', { class: 'pill muted' }, TYPE[lib.type] || lib.type), lib.refreshing ? h('span', { class: 'pill info', style: { marginLeft: '4px' } }, 'Scanning…') : null),
           h('div', { class: 'meta-line' }, lib.count != null ? h('span', {}, `${lib.count} ${lib.count === 1 ? 'item' : 'items'}`) : null, h('span', { class: 'dim' }, `scanned ${when(lib.scannedAt)}`))),
-        h('div', { class: 'row-actions', style: { flexWrap: 'wrap' } }, scan, refresh, trash));
+        h('div', { class: 'row-actions', style: { flexWrap: 'wrap' } }, scan, refresh, settings, trash));
     };
     const all = h('button', { class: 'btn sm', 'data-needs': 'write', onclick: async () => {
       all.disabled = true; let ok = 0;
@@ -41,6 +46,9 @@ export function tabServer(root) {
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' } },
         h('div', { style: { flex: '1' } }, h('b', {}, d.name), h('span', { class: 'dim', style: { fontSize: '13px' } }, [d.version && ` · v${d.version}`, d.platform && ` · ${d.platform}`].filter(Boolean).join(''))),
         d.libraries.length > 1 ? all : null, h('button', { class: 'btn sm', onclick: () => load() }, 'Check again')),
+      canConfigure ? h('div', { class: 'cfg-row-tail cfg-plex-tools' },
+        h('button', { class: 'btn sm', 'data-needs': 'admin', title: 'When Plex runs its scheduled maintenance, and which tasks', onclick: () => openPlexSetting(ctx, ctx.service, 'plexbutler') }, 'Maintenance window'),
+        h('button', { class: 'btn sm', 'data-needs': 'admin', title: 'Settings changed from here, with Undo', onclick: () => openConfigHistory(ctx, { service: ctx.service.key }) }, 'Settings history')) : null,
       d.libraries.length ? h('div', { class: 'list' }, ...d.libraries.map(row)) : empty('', 'No libraries', 'This Plex server has no libraries yet.'),
       h('p', { class: 'dim', style: { fontSize: '12px', marginTop: '10px' } }, 'Empty trash removes titles whose files Plex can no longer find, with their watch history. If a drive is disconnected, reconnect it and scan first, or Plex will treat everything on it as gone.'));
   };

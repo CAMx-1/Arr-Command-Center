@@ -32,6 +32,8 @@ import { normalizeCustomHeaders } from '../lib/customHeaders.js';
 import { normalizeRpcPath, DEFAULT_RPC_PATH } from '../lib/transmissionPath.js';
 import { usersRolesCard, currentRole, ROLE_INFO } from '../lib/usersRoles.js';
 import { quickAddSettingsCard } from '../lib/quickAddSettings.js';
+import { discoverSettingsCard, discoverSummary } from '../lib/discoverSettings.js';
+import { configHistoryCard } from '../lib/configureUI.js';
 import { channelsCard } from '../lib/notifyChannels.js';
 import { hydrateUptime } from '../lib/uptimeBars.js';
 import { hasRequiredCredentials } from '../lib/serviceKinds.js';
@@ -206,6 +208,7 @@ export async function renderSettings(root, ctx) {
     (!localMode && admin) ? { id: 'compat', tab: 'services', title: 'Check compatibility', nodes: [compatCard()], summary: () => lastCompatSummary(), keywords: ['compatibility', 'versions', 'check', 'which tools', 'works with'] } : null,
     (!localMode && admin) ? { id: 'doctor', tab: 'services', title: 'Setup doctor', nodes: [doctorCard(ctx)], summary: () => lastDoctorSummary(), keywords: ['doctor', 'check', 'remote path mapping', 'hardlink', 'hard link', 'category', 'prowlarr sync', 'root folder', 'problems'] } : null,
     (!localMode && admin) ? { id: 'webhooks', tab: 'services', title: 'Instant updates (webhooks)', nodes: [webhooksCard()], summary: () => fetchJson('/api/webhooks').then((d) => { const on = d.hooks.filter((x) => x.lastAt).length; return d.hooks.length ? `${on} of ${d.hooks.length} apps sending` : ''; }), keywords: ['webhook', 'instant', 'connect', 'push'] } : null,
+    (!localMode && admin) ? { id: 'discover', tab: 'services', title: 'Discover', nodes: [discoverSettingsCard()], summary: () => discoverSummary(), keywords: ['tmdb', 'trending', 'popular', 'browse', 'api key', 'seerr'] } : null,
     admin ? { id: 'links', tab: 'services', title: 'Custom links', nodes: [localMode ? serverOnlyCard('Custom Links') : h('div', { class: 'card', id: 'links-admin' }, h('div', { class: 'dim' }, 'Loading…'))], summary: '', keywords: ['bookmarks', 'organizr'] } : null,
 
     admin ? { id: 'automation', tab: 'automation', title: 'Automation', nodes: [localMode ? serverOnlyCard('Automation') : h('div', { class: 'card', id: 'automation-panel' }, h('div', { class: 'dim' }, 'Loading…'))], summary: 'Queue cleaner and hunting', keywords: ['queue cleaner', 'hunt', 'stalled', 'missing'] } : null,
@@ -213,6 +216,7 @@ export async function renderSettings(root, ctx) {
 
     (plexAuth && admin) ? { id: 'users', tab: 'admin', title: 'Users & roles', nodes: [usersRolesCard()], summary: 'Sign in with Plex', keywords: ['roles', 'guest', 'admin', 'plex'], aliases: ['settings-users'] } : null,
     (!localMode && admin) ? { id: 'activity', tab: 'admin', title: 'Activity log', nodes: [activityCard()], summary: () => fetchJson('/api/activity?limit=1000').then((list) => { const week = list.filter((e) => Date.now() - Date.parse(e.at) < 7 * 86400000).length; return `${week} ${week === 1 ? 'change' : 'changes'} this week`; }), keywords: ['audit', 'who', 'history', 'log'], aliases: ['settings-activity'] } : null,
+    (!localMode && admin) ? { id: 'config-history', tab: 'admin', title: 'Settings changed', nodes: [configHistoryCard(ctx)], summary: () => fetchJson('/api/config-history?limit=500').then((list) => { const week = list.filter((e) => Date.now() - Date.parse(e.at) < 7 * 86400000).length; return list.length ? `${week} this week` : 'Nothing yet'; }), keywords: ['configure', 'undo', 'naming', 'json', 'history', 'settings'] } : null,
     (plexAuth && admin) ? { id: 'login-log', tab: 'admin', title: 'Login log', nodes: [h('div', { class: 'card', id: 'loginlog-panel' }, h('div', { class: 'dim' }, 'Loading…'))], summary: '', keywords: ['sign in', 'login'] } : null,
 
     { id: 'general', tab: 'system', title: 'General', nodes: [general], summary: cfg.mock ? 'Demo mode' : `Live${cfg.auth && cfg.auth.user ? ` · signed in as ${cfg.auth.user}` : ''}`, keywords: ['sign out', 'role', 'mode'], aliases: ['settings-general'] },
@@ -251,7 +255,8 @@ function toolsCard(ctx) {
     note ? h('span', { class: 'pill warn' }, note) : null);
   return h('div', { class: 'card tools-card' },
     tool('cleanup', 'Cleanup', 'Free up disk space: titles nobody has watched, largest first.', !hasTautulli ? 'Needs Tautulli' : !hasArr ? 'Needs Sonarr/Radarr' : null),
-    tool('calendar', 'Calendar', 'Upcoming episodes and movie releases for the month and the next 7 days.', !hasArr ? 'Needs Sonarr/Radarr' : null));
+    tool('calendar', 'Calendar', 'Upcoming episodes and movie releases for the month and the next 7 days.', !hasArr ? 'Needs Sonarr/Radarr' : null),
+    isLocalMode() ? null : tool('discover', 'Discover', 'Trending, popular, coming soon and top rated, by genre, studio, network or keyword, with what you have marked.'));
 }
 
 function favoriteNavigationCard(ctx) {
