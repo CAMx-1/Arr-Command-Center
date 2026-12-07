@@ -76,14 +76,14 @@ export async function renderHunting(root) {
   const save = async () => { try { await postJSON('/api/automation/config', { hunting: cfg }); toast('Saved', 'success'); } catch (e) { toast(e.message, 'error'); } };
   const resultBox = h('div', { style: { marginTop: '14px' } });
   const hRowMain = (it) => h('div', { class: 'row-main' },
-    h('div', { class: 'meta-line' }, h('span', { class: 'pill muted' }, it.svc), it.error ? h('span', { class: 'pill down' }, 'error') : h('span', { class: 'pill ok' }, `${it.count} searched`), it.command ? h('span', { class: 'dim' }, it.command) : null, it.error ? h('span', { class: 'dim' }, it.error) : null));
+    h('div', { class: 'meta-line' }, h('span', { class: 'pill muted' }, it.svc), it.error && !it.count ? h('span', { class: 'pill down' }, 'error') : h('span', { class: 'pill ok' }, `${it.count} searched`), it.command ? h('span', { class: 'dim' }, it.command) : null, it.skipped ? h('span', { class: 'dim' }, `${it.skipped} skipped (searched in the last day, or not out yet)`) : null, it.error ? h('span', { class: 'dim' }, it.error) : null));
   const run = async () => { mount(resultBox, spinner()); try { const d = await postJSON('/api/automation/hunt/run', {}); const r = d.result; mount(resultBox, h('div', { class: 'section-title' }, `Searched ${r.searched} item(s) across ${r.instances} instance(s)`), h('div', { class: 'list' }, ...(r.items || []).map((it) => h('div', { class: 'row' }, hRowMain(it))))); } catch (e) { mount(resultBox, h('div', { class: 'dim' }, e.message)); } };
   const modeSel = h('select', { class: 'input', style: { maxWidth: '160px' } }, ...['missing', 'cutoff', 'both'].map((m) => h('option', { value: m, selected: cfg.mode === m ? 'selected' : null }, m === 'missing' ? 'Missing' : m === 'cutoff' ? 'Cutoff upgrades' : 'Both')));
   modeSel.addEventListener('change', () => { cfg.mode = modeSel.value; });
   const lastRun = (status.runs && status.runs.hunting) || null;
 
   mount(root,
-    h('p', { class: 'dim', style: { margin: '0 0 12px', lineHeight: '1.6' } }, 'Periodically triggers a search for wanted/missing (and optionally cutoff-unmet) items on each Sonarr/Radarr/Lidarr/Readarr/Bindery instance.'),
+    h('p', { class: 'dim', style: { margin: '0 0 12px', lineHeight: '1.6' } }, 'Periodically searches for wanted/missing (and optionally cutoff-unmet) items on each Sonarr/Radarr/Lidarr/Readarr/Bindery instance. Each run carries on where the last one stopped, so the whole list gets searched in turn; items searched in the last day and ones that aren’t out yet are skipped.'),
     h('div', { class: 'pw-form' },
       toggle('Enabled (scheduled)', cfg.enabled, (v) => { cfg.enabled = v; }),
       h('label', { class: 'setting-row' }, h('span', {}, 'Search for'), h('span', { class: 'right' }, modeSel)),

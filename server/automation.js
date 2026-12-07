@@ -139,6 +139,18 @@ export async function runQueueCleanerOnce(cfg, opts = {}) {
 }
 
 // ---- Hunting --------------------------------------------------------------
+// Each run continues through each instance's Wanted lists where the last run
+// stopped (a cursor per instance and list, kept in the store) and starts over
+// at the end, so the whole backlog gets searched in turn. Reading page 1
+// every run searched the same items over and over and never reached the
+// rest. Items the app searched in the last day (lastSearchTime) and ones that
+// aren't out yet are skipped. In "both" mode the batch is shared between
+// Missing and Cutoff unmet, and either list takes what the other can't use.
+const CURSOR_NS = 'automationHuntCursor';
+const HUNT_PAGE = 50; // records read per page, whatever the batch size
+const MAX_PAGES = 3; // pages read per list per run, at most
+const RECENT_MS = 24 * 3600000;
+
 function huntCommand(type, ids) {
   switch (type) {
     case 'sonarr': return { name: 'EpisodeSearch', episodeIds: ids };
@@ -148,28 +160,74 @@ function huntCommand(type, ids) {
     default: return { name: 'MissingSearch' };
   }
 }
+
+/** Whether a Wanted record is worth searching now. */
+export function huntable(type, r, now = Date.now()) {
+  if (!r || r.id == null) return false;
+  if (r.lastSearchTime && now - Date.parse(r.lastSearchTime) < RECENT_MS) return false;
+  if (type === 'radarr' && r.isAvailable === false) return false;
+  const out = type === 'sonarr' ? r.airDateUtc : r.releaseDate;
+  if (out && Date.parse(out) > now) return false;
+  return true;
+}
+
+/**
+ * Up to `need` ids from one Wanted list, starting at `cursor.offset`.
+ * `read(page)` returns the app's page ({ records, totalRecords }).
+ * Returns { ids, skipped, offset } with the offset for the next run.
+ */
+export async function pickWanted(read, { type, need, offset = 0, taken = new Set(), now = Date.now() }) {
+  const ids = []; let skipped = 0; let pos = Math.max(0, Math.floor(Number(offset) || 0)); let wrapped = false;
+  for (let reads = 0; ids.length < need && reads < MAX_PAGES; reads++) {
+    const pageStart = Math.floor(pos / HUNT_PAGE) * HUNT_PAGE;
+    const data = await read(pageStart / HUNT_PAGE + 1);
+    const recs = (data && (data.records || data.items)) || [];
+    const total = Number(data && (data.totalRecords ?? data.total)) || 0;
+    if (!recs.length && pageStart === 0) { pos = 0; break; } // nothing wanted
+    for (let i = pos - pageStart; i < recs.length && ids.length < need; i++) {
+      pos += 1;
+      const r = recs[i];
+      if (r && taken.has(r.id)) continue;
+      if (!huntable(type, r, now)) { skipped += 1; continue; }
+      ids.push(r.id); taken.add(r.id);
+    }
+    // At the end (or past it, when the list shrank): start over, once a run.
+    const end = total ? pos >= total : pos - pageStart >= recs.length && recs.length < HUNT_PAGE;
+    if (end) { pos = 0; if (wrapped) break; wrapped = true; }
+  }
+  return { ids, skipped, offset: pos };
+}
+
 export async function runHuntOnce(cfg, opts = {}) {
   const c = getConfig().hunting;
   const mode = opts.mode || c.mode;
   const batch = opts.batchSize || c.batchSize;
   const result = { at: Date.now(), type: 'hunting', mode, instances: 0, searched: 0, items: [] };
+  const cursors = { ...(store.get(CURSOR_NS, {}) || {}) };
 
   for (const svc of arrInstances(cfg)) {
     const base = apiBase(svc.type);
-    const collectIds = async (which) => {
-      if (svc.type === 'bindery' && which === 'cutoff') return [];
+    const lists = (mode === 'both' ? ['missing', 'cutoff'] : [mode]).filter((w) => !(svc.type === 'bindery' && w === 'cutoff'));
+    const read = (which) => (page) => serviceGet(svc, `${base}/wanted/${which}?${svc.type === 'bindery' ? `limit=${HUNT_PAGE}&offset=${(page - 1) * HUNT_PAGE}` : `page=${page}&pageSize=${HUNT_PAGE}&monitored=true`}`);
+    const taken = new Set(); const ids = []; const errors = []; let skipped = 0;
+    const take = async (which, need) => {
+      if (need <= 0) return;
+      const key = `${svc.key}:${which}`;
       try {
-        const query = svc.type === 'bindery' ? `limit=${batch}&offset=0` : `page=1&pageSize=${batch}`;
-        const data = await serviceGet(svc, `${base}/wanted/${which}?${query}`);
-        return (data.records || data.items || []).map((r) => r.id).filter((x) => x != null);
-      } catch { return []; }
+        const got = await pickWanted(read(which), { type: svc.type, need, offset: (cursors[key] || {}).offset, taken });
+        cursors[key] = { offset: got.offset, at: Date.now() };
+        ids.push(...got.ids); skipped += got.skipped;
+      } catch (e) { errors.push(`${which === 'cutoff' ? 'Cutoff unmet' : 'Missing'}: ${e.message}`); }
     };
-    let ids = [];
-    if (mode === 'missing' || mode === 'both') ids = ids.concat(await collectIds('missing'));
-    if (mode === 'cutoff' || mode === 'both') ids = ids.concat(await collectIds('cutoff'));
-    ids = Array.from(new Set(ids)).slice(0, batch);
+    // Share the batch; a list with fewer items leaves the rest to the other.
+    await take(lists[0], lists.length > 1 ? Math.ceil(batch / 2) : batch);
+    if (lists[1]) await take(lists[1], batch - ids.length);
+    if (lists[1] && ids.length < batch) await take(lists[0], batch - ids.length);
     result.instances += 1;
-    if (!ids.length) { result.items.push({ svc: svc.label, count: 0 }); continue; }
+    if (!ids.length) {
+      result.items.push(errors.length ? { svc: svc.label, count: 0, error: errors.join('; ') } : { svc: svc.label, count: 0, skipped });
+      continue;
+    }
     try {
       let commandName;
       if (svc.type === 'bindery') {
@@ -181,9 +239,10 @@ export async function runHuntOnce(cfg, opts = {}) {
         commandName = cmd.name;
       }
       result.searched += ids.length;
-      result.items.push({ svc: svc.label, count: ids.length, command: commandName });
+      result.items.push({ svc: svc.label, count: ids.length, command: commandName, skipped, ...(errors.length ? { error: errors.join('; ') } : {}) });
     } catch (e) { result.items.push({ svc: svc.label, error: e.message }); }
   }
+  store.set(CURSOR_NS, cursors);
   recordRun('hunting', result);
   pushLog(result);
   return result;
