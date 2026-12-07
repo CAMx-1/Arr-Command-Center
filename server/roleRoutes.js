@@ -43,34 +43,42 @@ export function createRoleGuard(plexAuth, { canSee = () => true, keyOf = (svc) =
 }
 
 // GET/POST/DELETE /api/users — admin only (enforced by the guard above).
-export function mountUserRoutes(app, plexAuth, { plex, cfg }) {
+//   mediaUsers(kind): the user names on the Jellyfin or Emby server people sign in with.
+export function mountUserRoutes(app, plexAuth, { plex, cfg, mediaUsers = null }) {
   const json = express.json({ limit: '4kb' });
+  // "mum (Jellyfin)" beside each entry's id.
+  const withLabels = (l) => ({ ...l, users: (l.users || []).map((u) => ({ ...u, label: plexAuth.labelOf ? plexAuth.labelOf(u.id) : u.id })) });
   const reply = (res, fn) => {
     try { res.json({ enabled: plexAuth.enabled, ...fn() }); }
     catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   };
   app.get('/api/users', async (req, res) => {
     if (!plexAuth.enabled) return res.json({ enabled: false, users: [], me: null });
-    // Suggestions: people on the Plex server (best effort; needs the token).
+    // Suggestions: people on the Plex server (best effort; needs the token),
+    // the Jellyfin and Emby users of the servers people sign in with, and
+    // accounts that have signed in.
+    const providers = plexAuth.providers || { plex: true };
     let suggestions = [];
     try {
-      const [users, friends] = await Promise.all([
-        plex.getUsers(cfg).catch(() => []),
-        plex.getFriends ? plex.getFriends(cfg).catch(() => []) : [],
+      const [users, friends, ...media] = await Promise.all([
+        providers.plex ? plex.getUsers(cfg).catch(() => []) : [],
+        providers.plex && plex.getFriends ? plex.getFriends(cfg).catch(() => []) : [],
+        ...['jellyfin', 'emby'].filter((k) => providers[k] && mediaUsers).map((k) => mediaUsers(k).then((list) => list.map((n) => `${k}:${String(n).toLowerCase()}`)).catch(() => [])),
       ]);
       suggestions = [...(users || []), ...(friends || [])]
         .map((u) => (u && (u.username || u.title || u.email)) || '')
-        .filter(Boolean).slice(0, 200);
+        .concat(...media, ...(plexAuth.knownAccounts ? plexAuth.knownAccounts().map((a) => a.id) : []))
+        .filter(Boolean).slice(0, 400);
     } catch { /* ignore */ }
-    reply(res, () => ({ ...plexAuth.roles.list(), me: req.plexUser || null, suggestions: [...new Set(suggestions)] }));
+    reply(res, () => ({ ...withLabels(plexAuth.roles.list()), me: req.plexUser || null, providers, oidcName: plexAuth.oidcName || 'SSO', suggestions: [...new Set(suggestions)] }));
   });
   app.post('/api/users', json, (req, res) => {
-    if (!plexAuth.enabled) return res.status(400).json({ error: 'Turn on Sign in with Plex to manage users' });
+    if (!plexAuth.enabled) return res.status(400).json({ error: 'Turn on account sign-in to manage users' });
     const { id, role } = req.body || {};
-    reply(res, () => plexAuth.roles.setUser(id, role, req.plexUser));
+    reply(res, () => withLabels(plexAuth.roles.setUser(id, role, req.plexUser)));
   });
   app.delete('/api/users/:id', (req, res) => {
-    if (!plexAuth.enabled) return res.status(400).json({ error: 'Turn on Sign in with Plex to manage users' });
-    reply(res, () => plexAuth.roles.removeUser(req.params.id, req.plexUser));
+    if (!plexAuth.enabled) return res.status(400).json({ error: 'Turn on account sign-in to manage users' });
+    reply(res, () => withLabels(plexAuth.roles.removeUser(req.params.id, req.plexUser)));
   });
 }

@@ -169,7 +169,7 @@ export function accountSecurityCard() {
 
   function paint() {
     if (!data.plexAuth) {
-      mount(card, h('p', { class: 'dim settings-copy' }, 'Two-factor sign-in and the session list need Sign in with Plex (auth.plex.enabled in config.json). With Basic auth, browsers keep the password; change it in config.json to sign everyone out.'));
+      mount(card, h('p', { class: 'dim settings-copy' }, 'Two-factor sign-in and the session list need account sign-in (Plex, Jellyfin, Emby or SSO in config.json). With Basic auth, browsers keep the password; change it in config.json to sign everyone out.'));
       return;
     }
     const mine = data.sessions || [];

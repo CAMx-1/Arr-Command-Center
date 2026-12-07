@@ -6,6 +6,8 @@ import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { roleAllows } from '../lib/roleUi.js';
 import { tabProwlarrSettings } from '../lib/configApps.js';
+import { tabLogs } from '../lib/bookLogsUI.js';
+import { tasksSection, updateLine } from '../lib/arrMaintenance.js';
 
 // Live Prowlarr (v1 API) panel. Indexers, manual search, history, health.
 // Shows a friendly "not configured" state until a baseUrl + API key are set in
@@ -34,9 +36,30 @@ export async function renderProwlarr(root, ctx) {
     { id: 'health', label: 'Health', render: (c) => tabIndexerHealth(c, ctx, px) },
     { id: 'search', label: 'Search', render: (c) => tabSearch(c, ctx, px) },
     { id: 'history', label: 'History', render: (c) => tabHistory(c, ctx, px) },
+    { id: 'system', label: 'System', render: (c) => tabProwlarrSystem(c, ctx, px) },
     roleAllows('admin') && !isLocalMode() ? { id: 'settings', label: 'Settings', render: (c) => tabProwlarrSettings(c, ctx) } : null,
+    // Log files name paths and hosts: admins only (roles.js).
+    roleAllows('admin') ? { id: 'logs', label: 'Logs', render: (c) => tabLogs(c, px, ctx) } : null,
   ].filter(Boolean), `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'indexers' ? '' : id }) });
   mount(root, bar, body);
+}
+
+// System: version, updates (admins) and the scheduled tasks.
+async function tabProwlarrSystem(root, ctx, px) {
+  mount(root, skeletonList(2));
+  let status = {};
+  try { status = (await px.get('system/status')) || {}; } catch (e) { return mount(root, empty('', 'Couldn’t read Prowlarr’s status', e.message, { label: 'Retry', onClick: () => tabProwlarrSystem(root, ctx, px) })); }
+  const row = (label, value) => h('div', { class: 'setting-row' }, h('span', { class: 'dim' }, label), h('span', { class: 'right' }, value));
+  mount(root,
+    h('div', { class: 'section-title' }, 'System'),
+    h('div', { class: 'card' },
+      row('Version', status.version || '—'),
+      row('OS', status.osName ? `${status.osName} ${status.osVersion || ''}`.trim() : '—'),
+      row('Runtime', status.runtimeVersion ? `${status.runtimeName || ''} ${status.runtimeVersion}`.trim() : '—'),
+      row('Docker', status.isDocker ? 'Yes' : 'No'),
+      roleAllows('admin') ? row('Updates', updateLine(px, { app: ctx.service.label, version: status.version })) : null),
+    h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Scheduled tasks'),
+    tasksSection(px, { app: ctx.service.label }));
 }
 
 function notConfigured() {

@@ -1,7 +1,10 @@
-// Calendar page (#/calendar): a month grid of Sonarr/Radarr releases with the
-// coming week listed below it. Tapping a date with releases opens the same day
-// popup as the Overview's Upcoming calendar. Pinnable to the mobile bottom bar.
+// Calendar page (#/calendar): a month grid of Sonarr, Radarr, Lidarr and book
+// releases with the coming week listed below it. Tapping a date with releases
+// opens the same day popup as the Overview's Upcoming calendar. Pinnable to the
+// mobile bottom bar.
 import { h, mount, spinner, empty, toast } from '../lib/ui.js';
+import { openCalendarFeed } from '../lib/calendarFeedUI.js';
+import { isLocalMode } from '../lib/connections.js';
 import { isServicePinned, setServicePinned, CALENDAR_PIN } from '../lib/servicePrefs.js';
 import { monthFor, fetchRange } from '../lib/calendarRange.js';
 import { fetchUpcomingItems, renderUpcomingCalendar, upcomingListBlocks, upcomingInstanceChips } from './home.js';
@@ -24,7 +27,9 @@ export async function renderCalendar(root, ctx) {
       },
     }, pinned ? '★ In bottom bar' : '☆ Add to bottom bar');
   };
-  ctx.setActions(pinBtn());
+  // Subscribing needs the server (it serves the calendar address).
+  const subscribe = isLocalMode() ? null : h('button', { class: 'btn sm', type: 'button', title: 'Subscribe in Apple Calendar, Google Calendar or Outlook', onclick: () => openCalendarFeed() }, 'Subscribe…');
+  ctx.setActions(subscribe, pinBtn());
 
   const monthLabel = h('h3', { class: 'cal-month-label', 'aria-live': 'polite' });
   const prev = h('button', { class: 'btn sm cal-nav', type: 'button', 'aria-label': 'Previous month', onclick: () => { monthOffset -= 1; load(); } }, '‹');
@@ -59,11 +64,11 @@ export async function renderCalendar(root, ctx) {
     const coming = items.filter((it) => { const t = new Date(it.when); return t >= range.weekStart && t < range.weekEnd; });
     mount(week, coming.length
       ? h('div', { class: 'list dashboard-feed-list' }, ...upcomingListBlocks(coming))
-      : empty('', 'Nothing in the next 7 days', 'New episodes and movie releases will show up here'));
+      : empty('', 'Nothing in the next 7 days', 'New episodes, movies, albums and books will show up here'));
   }
 
-  if (!ctx.state.services.some((s) => (s.type === 'sonarr' || s.type === 'radarr') && s.configured)) {
-    mount(root, empty('', 'No Sonarr or Radarr yet', 'Add one in Settings to see upcoming releases here'));
+  if (!ctx.state.services.some((s) => ['sonarr', 'radarr', 'lidarr', 'readarr', 'bindery'].includes(s.type) && s.configured)) {
+    mount(root, empty('', 'Nothing to put on the calendar yet', 'Add Sonarr, Radarr, Lidarr or a book app in Settings to see upcoming releases here'));
     return;
   }
   await load();

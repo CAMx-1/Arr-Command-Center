@@ -594,10 +594,11 @@ function upcomingHeader(ctx) {
     upcomingInstanceChips(ctx));
 }
 
-// One toggle chip per Sonarr/Radarr instance (only shown with 2+ instances).
+// One toggle chip per calendar instance (only shown with 2+ instances).
 // Hidden instances aren't fetched at all; the choice persists per browser.
+const CALENDAR_TYPES = new Set(['sonarr', 'radarr', 'lidarr', 'readarr', 'bindery']);
 function upcomingArrs(ctx) {
-  return (ctx.state.services || []).filter((x) => (x.type === 'sonarr' || x.type === 'radarr') && x.configured);
+  return (ctx.state.services || []).filter((x) => CALENDAR_TYPES.has(x.type) && x.configured);
 }
 export function upcomingInstanceChips(ctx, onChange = () => hydrateUpcoming(ctx)) {
   const arrs = upcomingArrs(ctx);
@@ -701,7 +702,7 @@ export function openUpcomingDayModal(date, evs) {
         h('div', { class: 'meta-line', style: { marginTop: '2px' } },
           h('span', { class: 'pill muted' }, it.svc.label),
           it.sub ? h('span', { class: 'dim' }, it.sub) : null,
-          h('span', {}, new Date(it.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })),
+          it.allDay ? null : h('span', {}, new Date(it.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })),
         ),
       ),
     );
@@ -710,20 +711,37 @@ export function openUpcomingDayModal(date, evs) {
   openModal({ title, body: h('div', { class: 'list dashboard-feed-list' }, ...rows) });
 }
 
-// Sonarr episodes + Radarr releases between start and end across the visible
-// (not hidden via the instance chips) Sonarr/Radarr instances.
+// Releases between start and end across the visible (not hidden via the
+// instance chips) calendar instances: Sonarr episodes at their air time;
+// Radarr, Lidarr and book releases as all-day items on their date. Those
+// dates come as midnight UTC, which would land on the day before west of
+// UTC, so they're placed on their UTC date in local time.
+export const releaseDay = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString();
+};
 export async function fetchUpcomingItems(ctx, start, end) {
   const s = start.toISOString(), e = end.toISOString();
   const arrs = visibleUpcomingServices(upcomingArrs(ctx));
   const items = [];
+  const allDay = (when, x) => { const day = releaseDay(when); if (day) items.push({ ...x, when: day, allDay: true }); };
   await Promise.all(arrs.map(async (svc) => {
     try {
       if (svc.type === 'sonarr') {
         const eps = await ctx.api.arr(svc.key).get(`calendar?start=${s}&end=${e}&includeSeries=true`);
         for (const ep of (eps || [])) if (ep.airDateUtc) items.push({ when: ep.airDateUtc, title: `${(ep.series && ep.series.title) || 'Unknown'} · S${pad2(ep.seasonNumber)}E${pad2(ep.episodeNumber)}`, filterTitle: (ep.series && ep.series.title) || '', sub: ep.title || '', svc, episode: { seriesId: ep.seriesId, seriesTitle: (ep.series && ep.series.title) || '', seasonNumber: ep.seasonNumber, episodeNumber: ep.episodeNumber } });
-      } else {
+      } else if (svc.type === 'radarr') {
         const movies = await ctx.api.arr(svc.key).get(`calendar?start=${s}&end=${e}`);
-        for (const m of (movies || [])) { const when = m.digitalRelease || m.physicalRelease || m.inCinemas; if (when) items.push({ when, title: `${m.title}${m.year ? ` (${m.year})` : ''}`, filterTitle: m.title || '', sub: 'Release', svc }); }
+        for (const m of (movies || [])) { const when = m.digitalRelease || m.physicalRelease || m.inCinemas; if (when) allDay(when, { title: `${m.title}${m.year ? ` (${m.year})` : ''}`, filterTitle: m.title || '', sub: 'Release', svc }); }
+      } else if (svc.type === 'lidarr') {
+        const albums = await ctx.api.arrV1(svc.key).get(`calendar?start=${s}&end=${e}&includeArtist=true`);
+        for (const a of (albums || [])) { const artist = (a.artist && a.artist.artistName) || ''; if (a.releaseDate) allDay(a.releaseDate, { title: `${artist ? `${artist} — ` : ''}${a.title}`, filterTitle: artist, sub: a.albumType || 'Album', svc }); }
+      } else {
+        // Readarr-type apps (Chaptarr) and Bindery.
+        const books = svc.type === 'bindery'
+          ? await createBookServiceClient(ctx.api, svc).calendar(s, e)
+          : await ctx.api.arrV1(svc.key).get(`calendar?start=${s}&end=${e}&includeAuthor=true`);
+        for (const b of (books || [])) { const author = (b.author && b.author.authorName) || b.authorName || ''; if (b.releaseDate) allDay(b.releaseDate, { title: `${author ? `${author} — ` : ''}${b.title}`, filterTitle: author, sub: 'Book', svc }); }
       }
     } catch { /* ignore per-service */ }
   }));
@@ -779,7 +797,7 @@ export function upcomingListBlocks(items) {
           h('div', { class: 'meta-line', style: { marginTop: '2px' } },
             h('span', { class: 'pill muted' }, it.svc.label),
             it.sub ? h('span', { class: 'dim' }, it.sub) : null,
-            h('span', {}, new Date(it.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })),
+            it.allDay ? null : h('span', {}, new Date(it.when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })),
           ),
         ),
       ));

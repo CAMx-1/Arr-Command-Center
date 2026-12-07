@@ -49,12 +49,12 @@ const gunzip = promisify(zlib.gunzip);
 
 export const PARTS = [
   { id: 'services', label: 'Services and their API keys' },
-  { id: 'people', label: 'Users, roles and the services each role sees', ns: ['plexUsers', 'roleServices'] },
+  { id: 'people', label: 'Users, roles and the services each role sees', ns: ['plexUsers', 'roleServices', 'signInAccounts'] },
   { id: 'security', label: 'Two-factor sign-in, passkeys and sign-in alerts', ns: ['twoFactor', 'signInDevices'] },
   { id: 'notifications', label: 'Notification channels, push devices and categories, weekly digest, chat bot and incoming webhooks', ns: ['notifyChannels', 'pushPrefs', 'vapid', 'vapidSubject', 'pushSubscriptions', 'digest', 'bot', 'webhooks'] },
   { id: 'automation', label: 'Automation (queue cleaner and hunting)', ns: ['automation'] },
   { id: 'discover', label: 'Discover: the TMDB key and where titles come from', ns: ['discover'] },
-  { id: 'personal', label: 'Links, and the settings that follow each person', ns: ['links', 'userPrefs'] },
+  { id: 'personal', label: 'Links, calendar addresses, and the settings that follow each person', ns: ['links', 'userPrefs', 'calendarFeeds'] },
   { id: 'history', label: 'History: disk space and library growth, activity log, login log and settings changed', ns: ['diskSnapshots', 'diskAlertState', 'librarySnapshots', 'activity', 'loginLog', 'configHistory'], adds: true },
 ];
 const PART = Object.fromEntries(PARTS.map((p) => [p.id, p]));
@@ -164,6 +164,16 @@ const CLEAN = {
   })),
   twoFactor: (v) => objOf(v, isObj, (k) => k.length <= 200),
   signInDevices: (v) => objOf(v, isObj, (k) => k.length <= 200),
+  // Who signed in with Jellyfin, Emby or OIDC, and what their server or groups said.
+  signInAccounts: (v) => objOf(v, (r) => isObj(r) && ['plex', 'jellyfin', 'emby', 'oidc'].includes(r.provider), (k) => k.length <= 200, (r) => ({
+    provider: r.provider, name: String(r.name || '').slice(0, 120), email: String(r.email || '').slice(0, 254), emailVerified: !!r.emailVerified, admin: !!r.admin,
+    groups: (Array.isArray(r.groups) ? r.groups : []).map(String).slice(0, 200), mediaUserId: r.mediaUserId ? String(r.mediaUserId).slice(0, 64) : null,
+    plexId: r.plexId ? Number(r.plexId) || null : null, sub: r.sub ? String(r.sub).slice(0, 255) : null, lastSignIn: Number(r.lastSignIn) || null,
+  })),
+  calendarFeeds: (v) => objOf(v, (f) => isObj(f) && typeof f.account === 'string' && f.account.length <= 200, (k) => /^[A-Za-z0-9_-]{32,64}$/.test(k), (f) => ({
+    account: f.account, email: String(f.email || '').slice(0, 254), include: isObj(f.include) ? Object.fromEntries(['tv', 'movies', 'music', 'books'].map((x) => [x, f.include[x] !== false])) : undefined,
+    createdAt: Number(f.createdAt) || null, lastUsedAt: Number(f.lastUsedAt) || null,
+  })),
   notifyChannels: (v, note) => (Array.isArray(v) ? v : []).filter(isObj).slice(0, 50).flatMap((c) => {
     const r = normalizeChannel(c, typeof c.id === 'string' && c.id ? c : null);
     if (r.error) { note(`Left out the channel “${String(c.name || c.type || '?').slice(0, 60)}”: ${r.error}`); return []; }
@@ -347,7 +357,10 @@ export function planRestore(read, { cfg, store, viewer = null, mock = false, ser
     if (viewer && viewer.plexAuth && viewer.user) {
       if (p.id === 'people') {
         const dir = createRoleDirectory(cfg, { get: (ns, def) => (ns === 'plexUsers' ? (read.data.plexUsers || []) : store.get(ns, def)) });
-        if (dir.lookup(viewer.user, viewer.email) !== 'admin') part.blocked = `You (${viewer.user}) aren’t an admin in this backup’s users, so restoring them would take away your admin access.`;
+        // Jellyfin, Emby and OIDC accounts keep the role their sign-in gives
+        // them (their server's administrators, groups) unless they're listed.
+        const after = /^(jellyfin|emby|oidc):/.test(String(viewer.user)) ? (dir.explicit(viewer.user, viewer.email) || viewer.methodRole || null) : dir.lookup(viewer.user, viewer.email);
+        if (after !== 'admin') part.blocked = `You (${viewer.user}) aren’t an admin in this backup’s users, so restoring them would take away your admin access.`;
       }
       if (p.id === 'security') {
         const k = String(viewer.user).toLowerCase();
@@ -423,7 +436,7 @@ export function createSelfBackup({ cfg, store, serviceWriter, stepUp = null, ple
   const one = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}); return p; }; // one key derivation at a time
   const meta = () => { const m = store.get(META_NS, null); return isObj(m) ? m : {}; };
   const who = (req) => req.plexUser || 'admin';
-  const viewerOf = (req) => ({ plexAuth: !!(plexAuth && plexAuth.enabled), user: req.plexUser || null, email: req.plexEmail || null, host: req.hostname || '' });
+  const viewerOf = (req) => ({ plexAuth: !!(plexAuth && plexAuth.enabled), user: req.plexUser || null, email: req.plexEmail || null, host: req.hostname || '', methodRole: plexAuth && plexAuth.methodRoleOf && req.plexUser ? plexAuth.methodRoleOf(req.plexUser) : null });
   const servicesTarget = () => (cfg.mock ? 'demo' : serviceWriter.target());
   const ctxFor = (req) => ({ cfg, store, viewer: viewerOf(req), mock: !!cfg.mock, servicesWritable: !!serviceWriter.target(), appVersion, now: now() });
   const send = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : `Something went wrong: ${e.message}`, ...(e.wrongPassphrase ? { wrongPassphrase: true } : {}) });

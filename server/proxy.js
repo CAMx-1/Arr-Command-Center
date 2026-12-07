@@ -725,7 +725,7 @@ async function forward(svc, serviceKey, subPath, req, res) {
   const target = buildTargetUrl(svc, subPath, incomingQs);
   const { headers: authHeaders } = authFor(svc);
 
-  const headers = { ...authHeaders };
+  const headers = { ...authHeaders, ...(req.upstreamExtraHeaders || {}) };
   // Pass through content negotiation headers only.
   if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
   if (req.headers['accept'] && !headers.Accept) headers['accept'] = req.headers['accept'];
@@ -869,14 +869,47 @@ export async function serviceFetch(svc, path, { timeout = 10000, maxBytes = 5 * 
   } finally { clearTimeout(timer); }
 }
 
+// Checks a Jellyfin or Emby username and password (Sign in with Jellyfin or
+// Emby). Sent with the service's Cloudflare Access and custom headers, but not
+// its API key: the server is asked as that person. The session Jellyfin/Emby
+// starts for this is ended straight away, so no "Arr Command Center" device
+// is left signed in. Returns { id, name, admin, disabled, serverId }, or throws
+// an error with status 401 for wrong details.
+export async function mediaServerSignIn(svc, { username, password, deviceId = 'arr-command-center-signin', version = '1', timeout = 15000 }) {
+  const quote = (v) => String(v).replace(/["\\\r\n]/g, '');
+  const client = `MediaBrowser Client="Arr Command Center", Device="Sign-in", DeviceId="${quote(deviceId)}", Version="${quote(version)}"`;
+  const target = buildTargetUrl(svc, 'Users/AuthenticateByName', '');
+  const headers = combinedHeaders(svc, { 'content-type': 'application/json', accept: 'application/json', Authorization: client, 'X-Emby-Authorization': client });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  let data;
+  try {
+    const r = await fetch(target, { method: 'POST', headers, body: JSON.stringify({ Username: String(username), Pw: String(password) }), redirect: 'manual', signal: controller.signal });
+    const text = await r.text();
+    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('Wrong username or password'), { status: 401 });
+    if (!r.ok) throw Object.assign(new Error(`${svc.label || 'The server'} answered HTTP ${r.status}`), { status: 502 });
+    try { data = JSON.parse(text); } catch { throw Object.assign(new Error(`${svc.label || 'The server'} sent something unexpected`), { status: 502 }); }
+  } catch (e) {
+    if (e.status) throw e;
+    throw Object.assign(new Error(`Couldn’t reach ${svc.label || 'the server'}: ${classifyUpstreamError(e)}`), { status: 502 });
+  } finally { clearTimeout(timer); }
+  const user = (data && data.User) || {};
+  if (!user.Id || !user.Name) throw Object.assign(new Error(`${svc.label || 'The server'} didn’t say who signed in`), { status: 502 });
+  if (data.AccessToken) {
+    const withToken = `${client}, Token="${quote(data.AccessToken)}"`;
+    fetch(buildTargetUrl(svc, 'Sessions/Logout', ''), { method: 'POST', headers: combinedHeaders(svc, { Authorization: withToken, 'X-Emby-Authorization': withToken, 'X-Emby-Token': data.AccessToken }), redirect: 'manual' }).catch(() => {});
+  }
+  return { id: String(user.Id), name: String(user.Name), admin: !!(user.Policy && user.Policy.IsAdministrator), disabled: !!(user.Policy && user.Policy.IsDisabled), serverId: data.ServerId || user.ServerId || '' };
+}
+
 // Server-side authed request (POST/PUT/DELETE) with optional JSON body. Used by
 // the automation module to trigger searches and remove queue items.
-export async function serviceRequest(svc, path, { method = 'POST', body, timeout = 15000 } = {}) {
+export async function serviceRequest(svc, path, { method = 'POST', body, timeout = 15000, headers: extra } = {}) {
   const [p, q] = String(path).split('?');
 
   const target = buildTargetUrl(svc, p, q || '');
   const { headers } = authFor(svc);
-  const init = { method, headers: { accept: 'application/json', ...headers } };
+  const init = { method, headers: { accept: 'application/json', ...headers, ...(extra || {}) } };
   if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -1098,7 +1131,7 @@ export function hasDotSegment(subPath) {
 
 // `authorize(req, svc, subPath)` may reject a request before it is forwarded;
 // it returns null to allow, or { status, error } to refuse (roles).
-export function createProxyRouter(cfg, { authorize } = {}) {
+export function createProxyRouter(cfg, { authorize, upstreamHeaders } = {}) {
   const router = express.Router();
   const refused = (req, res, svc, subPath) => {
     if (!authorize) return false;
@@ -1106,6 +1139,17 @@ export function createProxyRouter(cfg, { authorize } = {}) {
     if (!denial) return false;
     if (denial.needsVerification) res.locals.needsVerification = true;
     res.status(denial.status || 403).json({ error: denial.error, role: denial.role, ...(denial.needsVerification ? { needsVerification: true } : {}) });
+    return true;
+  };
+  // Extra headers for this call (e.g. Seerr's X-API-User), or a refusal with
+  // a reason. Returns false when the request has been answered.
+  const addHeaders = async (req, res, svc, subPath) => {
+    if (!upstreamHeaders) return true;
+    let out;
+    try { out = await upstreamHeaders(req, svc, subPath); }
+    catch (e) { res.status(502).json({ error: (e && e.message) || 'Request failed', service: svc.label }); return false; }
+    if (out && out.error) { res.status(out.status || 403).json({ error: out.error }); return false; }
+    if (out && out.headers) req.upstreamExtraHeaders = out.headers;
     return true;
   };
 
@@ -1127,6 +1171,7 @@ export function createProxyRouter(cfg, { authorize } = {}) {
     // shared reverse proxy, carrying Sonarr's injected credentials with it.
     if (hasDotSegment(subPath)) return res.status(400).json({ error: 'Invalid path' });
     if (refused(req, res, svc, subPath)) return;
+    if (!(await addHeaders(req, res, svc, subPath))) return;
     await forward(svc, req.params.service, subPath, req, res);
   });
 

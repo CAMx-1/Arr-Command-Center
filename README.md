@@ -115,8 +115,9 @@ genres, and where it's streaming, renting or for sale in your region.*
 
 ![Calendar of upcoming episodes and movie releases](docs/calendar.png)
 
-*One calendar across every Sonarr and Radarr instance, with per-instance filter chips and
-a next-7-days list.*
+*One calendar across every Sonarr, Radarr, Lidarr and book app (Chaptarr, Readarr, Bindery), with
+per-instance filter chips and a next-7-days list. **Subscribe…** gives you a private calendar
+address for Apple Calendar, Google Calendar or Outlook.*
 
 ### Cleanup
 
@@ -287,9 +288,13 @@ Where to find each **API key**:
 | Maintainerr | No API key — Maintainerr has no API auth, so keep it on your LAN/VPN |
 | Tdarr       | Only if server auth is enabled: Tools → API Keys |
 
-### Users and roles (Sign in with Plex)
+### Users and roles (account sign-in)
 
-With `auth.plex.enabled`, each person who signs in has a role:
+People can sign in with **Plex** (`auth.plex.enabled`), their **Jellyfin** or **Emby**
+account (`auth.jellyfin.enabled`, `auth.emby.enabled`), or **OIDC** single sign-on such as
+Authentik, Authelia, Pocket ID or Keycloak (`auth.oidc.enabled`). Any of them can be on at
+the same time; the sign-in page shows a button for each. With account sign-in on, each person
+who signs in has a role:
 
 | Role | Can |
 |------|-----|
@@ -312,8 +317,8 @@ the server refuses every request to it (the proxy, live updates and the service'
 Push notifications about a hidden service only go to people who can see it. While All services
 is on, services you add later are included.
 
-**Two-factor sign-in** (admins) — **Settings → You → Sign-in & security**. After Plex, the
-sign-in page asks for a second step: a 6-digit code from an authenticator app (1Password, iOS
+**Two-factor sign-in** (admins) — **Settings → You → Sign-in & security**. After Plex (or Jellyfin,
+Emby or OIDC), the sign-in page asks for a second step: a 6-digit code from an authenticator app (1Password, iOS
 Passwords, Google Authenticator, Authy, …) or a **passkey** (Touch ID, Face ID, Windows Hello, a
 security key, or a password manager that keeps passkeys). Setting up the app shows a QR code to
 scan, a link that opens the app, and the key to type in. The first method you add gives you 10
@@ -322,13 +327,13 @@ seconds either side of now and only once; five wrong codes pause code entry for 
 Passkeys need the server on https (or `localhost`) and only work on the address they were made
 on. Removing a passkey, turning two-factor off or making new recovery codes asks you to confirm
 it's you first. If you lose your phone and your recovery codes, stop the server, remove your
-entry (your Plex username in lower case) under `"twoFactor"` in `data/store.json`, and start it
+entry (your account name in lower case: a Plex username, or `jellyfin:name`, `emby:name` or `oidc:name`) under `"twoFactor"` in `data/store.json`, and start it
 again.
 
 **Where you're signed in** — the same section lists each browser signed in to your account
 (device, last active, IP), with **Sign out** for each and **Sign out everywhere else**. Admins
 also see everyone else's sessions and can end them. Signing out ends the session on the server,
-so a copied cookie stops working too. Two-factor and the session list need Sign in with Plex;
+so a copied cookie stops working too. Two-factor and the session list need account sign-in (Plex, Jellyfin, Emby or OIDC);
 with Basic auth, change the password to sign everyone out.
 
 **Confirm it's you** — with two-factor on, deleting files (removing a title with its files,
@@ -343,6 +348,64 @@ goes to the notification channels. An account's first browser doesn't alert, and
 were already signed in are remembered without one. **Known browsers** in the same section lists
 them, and **Forget the other browsers** makes the next sign-in anywhere else alert. Turning
 alerts off asks you to confirm it's you. The Login log marks sign-ins from a new browser.
+
+**Sign in with Jellyfin or Emby** — people sign in with their own Jellyfin or Emby username and
+password, which the server checks with the Jellyfin/Emby service in `config.json` (the first of
+that type, or the one named in `auth.jellyfin.service` / `auth.emby.service`). The session that
+check starts on Jellyfin/Emby is ended at once, so no extra device is left signed in there.
+Jellyfin and Emby administrators are admins here, unless `adminsAreAdmins` is `false` or they're
+listed with another role. Everyone else needs an entry in **Settings → Users & roles** (choose
+**Jellyfin** or **Emby** and type the name; it's stored as `jellyfin:name`), or `allowAnyUser`
+with a `defaultRole`. Eight wrong passwords pause sign-in for that username and browser for a few
+minutes.
+
+```json
+"auth": {
+  "jellyfin": { "enabled": true, "service": "jellyfin", "allowAnyUser": false, "defaultRole": "guest" }
+}
+```
+
+**Sign in with OIDC** — the authorization code flow with PKCE. Create an OAuth2/OIDC client in your
+provider with the redirect address `https://<your host>/api/auth/oidc/callback` (or set
+`redirectUri`), then:
+
+```json
+"auth": {
+  "oidc": {
+    "enabled": true, "name": "Authentik",
+    "issuer": "https://auth.example.com/application/o/arrcc/",
+    "clientId": "…", "clientSecret": "…",
+    "adminGroups": ["arrcc-admins"], "userGroups": ["family"], "guestGroups": [],
+    "allowAnyUser": false, "defaultRole": "guest"
+  }
+}
+```
+
+`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI` can be set as
+environment variables instead. A role comes from, in order: an entry in Users & roles for the
+account (`oidc:<username>`) or for its email when the provider says the email is verified, the
+`admins` list (usernames or emails), the groups (`groupsClaim`, default `groups`; asked for with
+the `groups` scope), then `allowAnyUser`. Group changes apply at the next sign-in. The ID token's
+signature is checked against the provider's published keys, and only RSA, ECDSA and Ed25519
+signatures are accepted. An email only counts when the provider marks it verified; `trustEmail: true`
+trusts every email from a provider that doesn't say. In the iPhone app the sign-in opens in Safari, where saved passwords and
+passkeys work (Pocket ID needs that), and comes back to the app by itself. If Cloudflare Access
+protects the server, Safari asks for the Access sign-in the first time, because it doesn't share
+the app's cookies.
+
+Accounts from Jellyfin, Emby and OIDC work like Plex ones: two-factor and passkeys, the list of
+signed-in browsers, sign-in alerts, settings that follow you and the Login log. They're named
+`jellyfin:…`, `emby:…` and `oidc:…` so they can't be mistaken for a Plex username.
+
+**Requests are filed under the person who makes them** — with account sign-in, a request (or an
+issue) made in Arr Command Center goes to Seerr as that person's Seerr account, so Seerr's approval
+rules, request limits and "requested by" apply to them, as if they'd used Seerr itself. Earlier
+versions filed every request under Seerr's owner account: approved straight away and outside
+everyone's limits (requests already made stay that way). People are matched by Plex account,
+Jellyfin/Emby user or verified email. Someone Seerr doesn't know yet is added with Seerr's own
+import (as its **Import Plex Users** does) when Seerr lets new users sign in; otherwise the request
+is refused with a reason. Admins Seerr doesn't know keep using the owner account. With Basic auth
+or no sign-in there's only one person, so requests stay with the owner.
 
 ### Migrating Readarr to Bindery
 
@@ -471,6 +534,9 @@ AUDIOBOOKSHELF_... AUTOBRR_... MAINTAINERR_... TDARR_... INDEXER_...
 `TMDB_API_KEY` gives Discover a TMDB key (API key or read access token) when none is saved in
 Settings → Services → Discover.
 
+`OIDC_ENABLED`, `OIDC_NAME`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and
+`OIDC_REDIRECT_URI` set up Sign in with OIDC instead of `auth.oidc` in `config.json`.
+
 Env values **override** the matching value in `config.json`.
 
 ---
@@ -499,6 +565,11 @@ allow it on the relevant Access applications.
 
 The proxy sends these as `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers on
 every upstream request — exactly what Cloudflare Access expects for service tokens.
+
+If Cloudflare Access protects Arr Command Center itself, add **Bypass** rules for the paths that
+are called without a browser sign-in: `/api/hooks/` (Instant updates from your apps),
+`/api/calendar/feed/` (calendar apps) and, if you use it, `/api/bot/discord/interactions`. Each of
+those checks its own secret.
 
 ---
 
@@ -880,6 +951,25 @@ to the API key, so the zips never pass through Arr Command Center. If the server
 an internal address (for example `http://sonarr:8989` in Docker), set the service's optional
 **Browser URL** so the link opens the address you use in a browser.
 
+**Hunting** (Settings → Automation, admins) — searches a batch of each instance's Wanted items
+(Missing, Cutoff unmet, or both) every few hours, so a large backlog gets searched over time
+without flooding the indexers. Each run carries on where the last one stopped and starts over at
+the end, so every item gets its turn (it used to search the same first page every time). Items the
+app searched in the last day and ones that aren't out yet are skipped. **Both** shares the batch
+between the two lists, and a list that can't be read is reported instead of counting as "0
+searched". The **Queue Cleaner** in the same section strikes stalled or failed downloads and
+removes them after a set number of strikes (with a dry run first).
+
+**Calendar address** (Settings → You → Calendar feed, or **Subscribe…** on the Calendar page) — a
+private address to subscribe to in Apple Calendar, Google Calendar or Outlook: episodes at their
+air time, and movies, albums and books on their release date, from the last two weeks to three
+months ahead, from the apps you can see. Choose TV episodes, Movies, Albums and Books. Each
+account has its own address (one shared address with Basic auth); **New address** replaces it and
+**Turn off** removes it, and it stops working when the account loses access. Calendar apps can't
+sign in, so if Cloudflare Access or another login is in front of the server, let
+`/api/calendar/feed/` through. The address only holds what's coming up: titles, dates and short
+descriptions (episode names and plot summaries).
+
 **Activity log** (Settings, admins) — every change, delete, request, restart and refused
 attempt: who, which role, which service, what, and the result. Filters and CSV. Only a short
 description is stored, never request bodies or keys. Keeps the last 1,000.
@@ -1094,7 +1184,19 @@ any change for guests). The server still enforces every rule.
   series, a choice of edition (for audiobooks, the narrator), Add Book for a single book, and
   Folders and Logs tabs for admins (see [Chaptarr and other Readarr-compatible apps](#chaptarr-and-other-readarr-compatible-apps)).
 - **Wanted** tab — Missing + Cutoff Unmet, with per-item search.
-- **System** tab — health checks, disk space, quality profiles, tags (view/create/delete),
+- **History** tab (Sonarr, Radarr) — All, Grabbed, Imported, Failed or Files changed, kept in
+  the address; **Show more** pages back. Open an event for its details: release, quality,
+  languages, custom formats and score, indexer, release group, download client, size, age, how it
+  was found, the reason a download failed or was ignored, and the paths. **Mark as failed**
+  (admins) blocklists a grabbed release and has the app search for another; files already in
+  the library stay.
+- **Logs** tab (Sonarr, Radarr, Prowlarr; admins) — the apps' log files with each warning and
+  error grouped and counted, as for the book apps, with hints (a folder the app can't see opens
+  Setup doctor).
+- **System** tab — health checks, disk space, **scheduled tasks** (how often each runs, when
+  it last ran and how long it took, when it runs next, and **Run** for admins), **updates**
+  (admins: whether a newer version is out and what changed in each; Docker installs update by
+  pulling the image), quality profiles, tags (view/create/delete),
   blocklist (view/remove), and commands. Sonarr and Radarr also get a Settings section
   (naming, media management, quality sizes, copying profiles, any setting as JSON) and the
   Release tester; see Configure under Features.
@@ -1123,7 +1225,8 @@ any change for guests). The server still enforces every rule.
 - **NZBGet** — shared Usenet queue/history UI with pause/resume, group/history removal,
   disk/remaining statistics, and absolute speed limits.
 - **Bazarr** — missing subtitles by language and show with batch search, and history.
-- **Prowlarr** — indexer overview, indexer health, and search with results sent to an app.
+- **Prowlarr** — indexer overview, indexer health, and search with results sent to an app;
+  a System tab (version, updates, scheduled tasks) and, for admins, Logs.
 - **Autobrr** — recent releases with push outcome (pushed/rejected/error) and reason,
   announce/push stats, enable/disable filters, and IRC network + channel health.
 - **Maintainerr** — "Leaving soon" list of everything scheduled for deletion with days left

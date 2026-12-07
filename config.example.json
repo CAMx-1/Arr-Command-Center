@@ -16,6 +16,33 @@
       "secureCookies": false,
       "product": "Arr Command Center",
       "sessionDays": 30
+    },
+    "jellyfin": {
+      "enabled": false,
+      "service": "jellyfin",
+      "allowAnyUser": false,
+      "defaultRole": "guest",
+      "adminsAreAdmins": true
+    },
+    "emby": {
+      "enabled": false,
+      "service": "emby",
+      "allowAnyUser": false,
+      "defaultRole": "guest",
+      "adminsAreAdmins": true
+    },
+    "oidc": {
+      "enabled": false,
+      "name": "Authentik",
+      "issuer": "https://auth.example.com/application/o/arr-command-center/",
+      "clientId": "YOUR_OIDC_CLIENT_ID",
+      "clientSecret": "YOUR_OIDC_CLIENT_SECRET",
+      "scopes": "openid profile email groups",
+      "adminGroups": ["arrcc-admins"],
+      "userGroups": ["family"],
+      "guestGroups": [],
+      "allowAnyUser": false,
+      "defaultRole": "guest"
     }
   },
   "services": {

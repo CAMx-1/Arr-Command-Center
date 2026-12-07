@@ -14,6 +14,8 @@ import { createProxyRouter, pingService, serviceRequest, serviceGet, liveClientF
 import { startMockServices, MOCK_PORTS } from './mock/mockServices.js';
 import { MOCK_TMDB_KEY } from './mock/tmdbMock.js';
 import { createPlexAuth } from './plexAuth.js';
+import { createSeerrRequester, filedAsPerson } from './seerrUsers.js';
+import { createCalendarFeeds } from './calendarFeed.js';
 import * as store from './store.js';
 import * as plex from './plex.js';
 import * as push from './push.js';
@@ -122,7 +124,7 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     if (!req.path.startsWith('/api/') || req.path === '/api/diagnostics') return;
     const ms = Math.round(Number(process.hrtime.bigint() - start) / 1e6);
-    const entry = { id, t: Date.now(), method: req.method, path: req.originalUrl.split('?')[0].replace(/^(\/api\/hooks\/[^/]+\/).+$/, '$1…'), status: res.statusCode, ms };
+    const entry = { id, t: Date.now(), method: req.method, path: req.originalUrl.split('?')[0].replace(/^(\/api\/hooks\/[^/]+\/).+$/, '$1…').replace(/^(\/api\/calendar\/feed\/).+$/, '$1…'), status: res.statusCode, ms };
     requestLog.push(entry);
     if (requestLog.length > 200) requestLog.shift();
     console.log(JSON.stringify({ level: res.statusCode >= 500 ? 'error' : 'info', ...entry }));
@@ -216,6 +218,29 @@ app.post('/api/notify/action/:token', async (req, res) => {
   }
 });
 
+// Calendar feed (ICS) for calendar apps, which can't sign in: the address's
+// token is the secret (calendarFeed.js). Registered before Basic auth and the
+// sign-in gate; the feed shows only what the address's owner may see now.
+const feedLimiter = createAuthLimiter({ maxFailures: 30, windowMs: 10 * 60000, baseLockMs: 5 * 60000 });
+const calendarFeeds = createCalendarFeeds({
+  store, cfg, get: (svc, path) => serviceGet(svc, path, { timeout: 20000 }),
+  // A shared address (made without account sign-in) stops once accounts are on.
+  roleOf: (account, email) => (plexAuth.enabled ? (account === 'shared' ? null : plexAuth.roleForAccount(account, email)) : account === 'shared' ? 'admin' : null),
+  allowed: (role, key) => serviceAccess.allowed(role, key),
+});
+app.get('/api/calendar/feed/:file', async (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  const client = req.socket.remoteAddress || 'unknown';
+  if (feedLimiter.blockedFor(client)) return res.status(429).send('Too many attempts');
+  const token = String(req.params.file || '').replace(/\.ics$/i, '');
+  let out;
+  try { out = await calendarFeeds.render(token); } catch { return res.status(502).send('Couldn’t build the calendar'); }
+  if (out.status !== 200) { feedLimiter.fail(client); return res.status(404).send('No such calendar'); }
+  res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, no-cache', ETag: out.etag, 'Content-Disposition': 'inline; filename="arr-command-center.ics"' });
+  if (req.headers['if-none-match'] === out.etag) return res.status(304).end();
+  res.send(out.body);
+});
+
 app.get('/healthcheck', (req, res) => {
   res.json({ status: 'ok', uptime: Math.round(process.uptime()), services: Object.keys(cfg.services).length, mock: !!cfg.mock });
 });
@@ -249,8 +274,8 @@ if (cfg.auth && cfg.auth.enabled) {
 // on their own devices (push), and an admin's alerts also go to the
 // notification channels (which belong to the admins).
 const lcName = (v) => String(v || '').toLowerCase();
-function signInAlert({ user, email, role, device, ip }) {
-  const msg = { title: 'New sign-in to Arr Command Center', body: `${user} signed in on ${device}${ip ? ` from ${ip}` : ''}. If this wasn’t you, open Settings → Sign-in & security and sign that session out.`, url: '/#/settings?tab=you&open=security', category: 'security' };
+function signInAlert({ user, label, email, role, device, ip }) {
+  const msg = { title: 'New sign-in to Arr Command Center', body: `${label || user} signed in on ${device}${ip ? ` from ${ip}` : ''}. If this wasn’t you, open Settings → Sign-in & security and sign that session out.`, url: '/#/settings?tab=you&open=security', category: 'security' };
   if (push.categoryEnabled('security')) {
     const mine = [user, email].filter(Boolean).map(lcName);
     push.sendToAll(push.notification({ title: msg.title, body: msg.body, url: msg.url, tag: `signin:${Date.now()}` }), { filter: (sub) => [sub.user, sub.email].filter(Boolean).some((v) => mine.includes(lcName(v))) }).catch(() => {});
@@ -262,7 +287,7 @@ const plexAuth = createPlexAuth(cfg, { root: ROOT, publicDir: PUBLIC_DIR, onNewD
 const stepUp = createStepUp(plexAuth);
 app.use('/api/auth', plexAuth.router);
 app.use(plexAuth.middleware);
-if (plexAuth.enabled) console.log('[startup] Plex authentication is ENABLED.');
+if (plexAuth.enabled) console.log(`[startup] Account sign-in is ENABLED: ${Object.entries(plexAuth.providers).filter(([, on]) => on).map(([k]) => (k === 'oidc' ? `OIDC (${plexAuth.oidcName})` : k[0].toUpperCase() + k.slice(1))).join(', ')}.`);
 // Roles: every /api request is checked against the caller's role (admin /
 // user / guest). Without Plex sign-in everyone is an admin.
 const serviceAccess = createServiceAccess(store);
@@ -281,6 +306,8 @@ const subscriberRole = (u, e) => {
   const ids = [u, e].filter(Boolean).map((x) => String(x).toLowerCase().trim());
   const listed = plexAuth.roles.list().users.find((x) => ids.includes(x.id));
   if (listed) return listed.role;
+  // Jellyfin, Emby and OIDC accounts: their role is known from the account.
+  if (/^(jellyfin|emby|oidc):/.test(String(u || ''))) return plexAuth.roleForAccount(u, e);
   return e ? plexAuth.roles.lookup(u, e) : null;
 };
 const pushTo = pushFilter({ enabled: () => plexAuth.enabled, roleOf: subscriberRole, allowed: (r, k) => serviceAccess.allowed(r, k), known: (k) => !!cfg.services[k] });
@@ -293,12 +320,19 @@ app.use(roleGuard.app);
 // Your sign-in sessions and two-factor (any signed-in role, for themselves).
 // Settings that follow you: per Plex user, or one shared profile with Basic auth.
 const prefsWho = (req) => {
-  if (plexAuth.enabled) return req.plexUser ? { key: `plex:${String(req.plexUser).toLowerCase()}`, label: req.plexUser } : null;
+  if (plexAuth.enabled) return req.plexUser ? { key: `plex:${String(req.plexUser).toLowerCase()}`, label: plexAuth.labelOf(req.plexUser) } : null;
   return cfg.auth && cfg.auth.enabled ? { key: 'basic', label: 'the shared sign-in' } : null;
 };
 const userPrefs = createUserPrefs({ store, whoOf: prefsWho });
 app.use('/api/account/prefs', userPrefs.router);
 app.use('/api/account', plexAuth.account);
+// Your calendar address: one per account, or one shared one without account sign-in.
+const feedAccount = (req) => (plexAuth.enabled ? (req.plexUser ? { account: req.plexUser, email: req.plexEmail || '' } : null) : { account: 'shared', email: '' });
+const feedView = (f) => (f ? { path: `/api/calendar/feed/${f.token}.ics`, include: f.include, createdAt: f.createdAt, lastUsedAt: f.lastUsedAt || null } : null);
+app.get('/api/calendar/feed', (req, res) => { const a = feedAccount(req); if (!a) return res.status(401).json({ error: 'Sign in first' }); res.set('Cache-Control', 'no-store'); res.json({ feed: feedView(calendarFeeds.forAccount(a.account)), shared: a.account === 'shared' }); });
+app.post('/api/calendar/feed', express.json({ limit: '2kb' }), (req, res) => { const a = feedAccount(req); if (!a) return res.status(401).json({ error: 'Sign in first' }); res.set('Cache-Control', 'no-store'); res.json({ feed: feedView(calendarFeeds.create(a.account, { email: a.email, include: req.body && req.body.include })) }); });
+app.patch('/api/calendar/feed', express.json({ limit: '2kb' }), (req, res) => { const a = feedAccount(req); if (!a) return res.status(401).json({ error: 'Sign in first' }); const f = calendarFeeds.update(a.account, req.body && req.body.include); if (!f) return res.status(404).json({ error: 'There’s no calendar address yet' }); res.json({ feed: feedView(f) }); });
+app.delete('/api/calendar/feed', (req, res) => { const a = feedAccount(req); if (!a) return res.status(401).json({ error: 'Sign in first' }); calendarFeeds.remove(a.account); res.json({ feed: null }); });
 app.get('/api/activity', (req, res) => res.json(activity.list(req.query)));
 app.delete('/api/activity', (req, res) => { activity.clear(); res.json({ ok: true }); });
 // Settings changed through Configure, so they can be undone (admins; roles.js).
@@ -334,7 +368,15 @@ app.get('/api/discover/person/:id', discoverRoute((req, role) => browseTitles.pe
 app.get('/api/discover/settings', discoverRoute(() => browseTitles.readSettings()));
 app.put('/api/discover/settings', express.json({ limit: '4kb' }), discoverRoute((req) => browseTitles.saveSettings(req.body || {})));
 app.use('/api/users', stepUp.app('changing roles'));
-mountUserRoutes(app, plexAuth, { plex, cfg });
+// The Jellyfin/Emby user names, for suggestions in Users & roles.
+const mediaUsers = async (kind) => {
+  const key = (cfg.auth && cfg.auth[kind] && cfg.auth[kind].service) || Object.keys(cfg.services).find((k) => cfg.services[k].type === kind && cfg.services[k].enabled !== false);
+  const svc = key && cfg.services[key];
+  if (!svc) return [];
+  const list = await serviceGet(svc, 'Users', { timeout: 8000 });
+  return (Array.isArray(list) ? list : []).map((u) => u && u.Name).filter(Boolean);
+};
+mountUserRoutes(app, plexAuth, { plex, cfg, mediaUsers });
 // Back up Arr Command Center itself (admin only; "Confirm it's you" with two-factor).
 const APP_VERSION = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || ''); } catch { return ''; } })();
 const selfBackup = createSelfBackup({
@@ -381,7 +423,7 @@ if (!localOnly && !anyAuth) {
 }
 
 // Public (secret-free) config for the frontend.
-app.get('/api/config', (req, res) => { const pc = publicConfig(cfg); res.json({ ...pc, services: servicesFor(req), ...(plexAuth.roleOf(req) === 'admin' && !cfg.mock ? { serviceStorage: serviceWriter.target() } : {}), buildId: BUILD_ID, auth: { plexEnabled: plexAuth.enabled, user: req.plexUser || null, role: plexAuth.roleOf(req), prefsSync: !!prefsWho(req) }, recap: !!tautulliFor() }); });
+app.get('/api/config', (req, res) => { const pc = publicConfig(cfg); res.json({ ...pc, services: servicesFor(req), ...(plexAuth.roleOf(req) === 'admin' && !cfg.mock ? { serviceStorage: serviceWriter.target() } : {}), buildId: BUILD_ID, auth: { accounts: plexAuth.enabled, plexEnabled: plexAuth.plexEnabled, providers: plexAuth.providers, user: req.plexUser || null, label: req.plexUser ? plexAuth.labelOf(req.plexUser) : null, role: plexAuth.roleOf(req), prefsSync: !!prefsWho(req) }, recap: !!tautulliFor() }); });
 
 // Explicit credential-bearing export for the native local-fallback feature.
 // Authentication middleware above protects this route; normal /api/config and
@@ -763,7 +805,19 @@ app.get('/api/plex/image', async (req, res) => {
 });
 
 // The proxy (handles its own raw body parsing).
-app.use('/api/proxy', createProxyRouter(cfg, { authorize: (req, svc, subPath) => roleGuard.proxy(req, svc, subPath) || stepUp.proxy(req, svc, subPath) }));
+// Requests and issues are filed in Seerr as the person who made them, not as
+// Seerr's owner account (seerrUsers.js). Without account sign-in there's no
+// one else to file them under.
+const seerrRequester = createSeerrRequester({ get: (svc, path) => serviceGet(svc, path, { timeout: 15000 }), post: (svc, path, body) => serviceRequest(svc, path, { method: 'POST', body, timeout: 30000 }) });
+const seerrHeaders = async (req, svc, subPath) => {
+  if (svc.type !== 'overseerr' || !plexAuth.enabled || !filedAsPerson(req.method, subPath)) return null;
+  const account = plexAuth.accountOf(req);
+  if (!account) return null;
+  const who = await seerrRequester.resolve({ ...svc, key: req.params.service }, account, plexAuth.roleOf(req));
+  if (who.error) return who;
+  return who.userId ? { headers: { 'X-API-User': String(who.userId) } } : null;
+};
+app.use('/api/proxy', createProxyRouter(cfg, { authorize: (req, svc, subPath) => roleGuard.proxy(req, svc, subPath) || stepUp.proxy(req, svc, subPath), upstreamHeaders: seerrHeaders }));
 
 // Live updates (Server-Sent Events) for download queues and now-playing.
 const liveHub = createLiveHub({ getService: (key) => cfg.services[key], fetchJson: (svc, p) => serviceGet(svc, p, { timeout: 8000 }), fetchClient: (svc, key) => liveClientFetch(svc, key) });
@@ -1054,7 +1108,7 @@ async function checkPlex(svc) {
       const r = await get('/library/sections', svc.apiKey);
       if (r.status === 401 || r.status === 403) return { ok: false, version: null, error: 'Plex refused that token' };
       if (!r.ok) return { ok: false, version: null, error: `Plex answered HTTP ${r.status}` };
-    } else if (!plexAuth.enabled) return { ok: false, version: null, error: 'Paste your Plex token, or turn on Sign in with Plex so the server can use yours' };
+    } else if (!plexAuth.plexEnabled) return { ok: false, version: null, error: 'Paste your Plex token, or turn on Sign in with Plex so the server can use yours' };
     return { ok: true, version: mc.version || null, error: null };
   } catch (e) { return { ok: false, version: null, error: e.name === 'TimeoutError' ? 'No answer from that address' : e.message }; }
 }

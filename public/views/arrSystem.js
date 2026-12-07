@@ -18,6 +18,7 @@ import { openExistingFolders } from '../lib/existingFoldersUI.js';
 import { openUntracked } from '../lib/untrackedUI.js';
 import { openRepeatDownloads } from '../lib/repeatDownloadsUI.js';
 import { arrSettingsSection, openReleaseTester, openCopyProfile } from '../lib/configArr.js';
+import { tasksSection, updateLine } from '../lib/arrMaintenance.js';
 
 const HEALTH_CLS = { error: 'down', warning: 'warn', notice: 'info' };
 // Health checks that Fix paths can resolve: missing root folders and items
@@ -129,7 +130,10 @@ export async function tabSystem(root, arr, ctx, kind) {
         infoRow('OS', status.osName ? `${status.osName} ${status.osVersion || ''}`.trim() : '—'),
         infoRow('Runtime', status.runtimeVersion ? `${status.runtimeName || ''} ${status.runtimeVersion}`.trim() : '—'),
         infoRow('Docker', status.isDocker ? 'Yes' : 'No'),
+        roleAllows('admin') ? infoRow('Updates', updateLine(arr, { app: ctx.service.label, version: status.version })) : null,
       ),
+      h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Scheduled tasks'),
+      tasksSection(arr, { app: ctx.service.label }),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Blocklist'),
       blocklistSection(blocklist, arr, reload),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Tags'),

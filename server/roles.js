@@ -88,10 +88,19 @@ export function createRoleDirectory(cfg, store = {}) {
     return { users: entries(), allowAny: allowAny(), defaultRole: defaultRole(), hasAdmin: hasAdmin() };
   }
 
+  // The role of a listed entry only (no allowAnyPlexUser fallback): for
+  // Jellyfin, Emby and OIDC accounts, whose fallback is their own method's.
+  function explicit(...ids) {
+    const keys = ids.map(norm).filter(Boolean);
+    if (!keys.length) return null;
+    const hit = entries().find((e) => keys.includes(e.id));
+    return hit ? hit.role : null;
+  }
+
   // Add or change a UI-managed user. `actor` is the admin making the change.
   function setUser(id, role, actor) {
     const key = norm(id);
-    if (!key || key.length > 120 || !/^[^\s<>"']+$/.test(key)) throw httpError(400, 'Enter a Plex username or email');
+    if (!key || key.length > 120 || !/^[^\s<>"']+$/.test(key)) throw httpError(400, 'Enter a Plex username or email, or an account like jellyfin:name');
     if (!validRole(role)) throw httpError(400, `Role must be one of: ${ROLES.join(', ')}`);
     if (actor && key === norm(actor) && role !== 'admin') throw httpError(400, 'You cannot remove your own admin role');
     const current = entries().find((e) => e.id === key);
@@ -117,7 +126,7 @@ export function createRoleDirectory(cfg, store = {}) {
 
   const adminCount = () => entries().filter((e) => e.role === 'admin').length;
 
-  return { lookup, list, setUser, removeUser, hasAdmin, isAllowed: (...ids) => lookup(...ids) !== null };
+  return { lookup, explicit, list, setUser, removeUser, hasAdmin, isAllowed: (...ids) => lookup(...ids) !== null };
 }
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
@@ -149,7 +158,7 @@ const ADMIN_ROUTES = [
   /^\/api\/doctor(\/|$)/,
   /^\/api\/compat(\/|$)/,
 ];
-const SELF_ROUTES = [/^\/api\/push\/(subscribe|unsubscribe|test|public-key)$/, /^\/api\/account(\/|$)/];
+const SELF_ROUTES = [/^\/api\/push\/(subscribe|unsubscribe|test|public-key)$/, /^\/api\/account(\/|$)/, /^\/api\/calendar\/feed$/];
 
 export function classifyAppRoute(method, path) {
   const m = String(method || 'GET').toUpperCase();
@@ -195,6 +204,9 @@ export function classifyProxyRequest(type, method, subPath, query = {}, body = n
     if (ARR_SETTINGS.test(rest)) return 'admin';
     // Renaming a tag changes it on every item and setting that uses it.
     if (m === 'PUT' && /^tag\/\d+$/.test(rest)) return 'admin';
+    // Marking a grab as failed blocklists it and can remove the download
+    // (and its data) from the client, like removing it from the queue.
+    if (m === 'POST' && /^history\/failed\/\d+$/.test(rest)) return 'delete';
     if (/^command(\/|$)/.test(rest)) {
       const cmd = jsonBody(body) || {};
       const name = cmd.name || '';

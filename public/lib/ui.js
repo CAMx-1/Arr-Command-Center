@@ -261,7 +261,9 @@ export function pct(n) { return `${Math.max(0, Math.min(100, Math.round(Number(n
 export function arrEventInfo(eventType) {
   switch (eventType) {
     case 'grabbed': return { label: 'Grabbed', cls: 'info' };
-    case 'downloadFolderImported': return { label: 'Imported', cls: 'ok' };
+    case 'downloadFolderImported':
+    case 'seriesFolderImported':
+    case 'movieFolderImported': return { label: 'Imported', cls: 'ok' };
     case 'downloadFailed': return { label: 'Failed', cls: 'down' };
     case 'episodeFileDeleted':
     case 'movieFileDeleted': return { label: 'Deleted', cls: 'muted' };

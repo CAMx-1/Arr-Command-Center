@@ -1,11 +1,15 @@
 import { getAddDefaults, setAddDefaults, initialAddChoices } from '../lib/addDefaults.js';
 import { liveRefresh } from '../lib/live.js';
-import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, fmtDate, fmtRelative, timeEl, pct, poster, arrEventInfo, openModal, closeModal, confirmModal, autoRefresh, swipeToAction, rootFolderLabel } from '../lib/ui.js';
+import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, fmtDate, fmtRelative, timeEl, pct, poster, openModal, closeModal, confirmModal, autoRefresh, swipeToAction, rootFolderLabel } from '../lib/ui.js';
 import { reconcileQueueIssues } from '../lib/queueIssues.js';
 import { openDetailModal, openArrFileInfo } from './detail.js';
 import { openReleaseSearch } from './releaseSearch.js';
 import { bulkLibrary } from './bulk.js';
 import { tabSystem, tabWanted } from './arrSystem.js';
+import { tabArrHistory } from '../lib/arrHistory.js';
+import { tabLogs } from '../lib/bookLogsUI.js';
+import { roleAllows } from '../lib/roleUi.js';
+import { isLocalMode } from '../lib/connections.js';
 import { hive, virtualHive, posterHexCard, pagedLibrary } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { cachedGet, cachedList, invalidate } from '../lib/cache.js';
@@ -34,9 +38,11 @@ export async function renderRadarr(root, ctx) {
     { id: 'calendar', label: 'Calendar', render: (c) => tabCalendar(c, arr) },
     { id: 'wanted', label: 'Wanted', render: (c) => tabWanted(c, arr, ctx, 'movie') },
     { id: 'queue', label: 'Queue', render: (c) => tabQueue(c, arr, ctx) },
-    { id: 'history', label: 'History', render: (c) => tabHistory(c, arr) },
+    { id: 'history', label: 'History', render: (c) => tabArrHistory(c, arr, ctx, 'movie') },
     { id: 'system', label: 'System', render: (c) => tabSystem(c, arr, ctx, 'movie') },
-  ], `tabs-${svc.key}`, {
+    // Log files name paths and hosts: admins only (roles.js).
+    roleAllows('admin') ? { id: 'logs', label: 'Logs', render: (c) => tabLogs(c, arr, ctx, isLocalMode() ? {} : { folders: () => import('../lib/setupDoctorUI.js').then((m) => m.openSetupDoctor(ctx, { service: svc.key })) }) } : null,
+  ].filter(Boolean), `tabs-${svc.key}`, {
     activeId: ctx.params.tab,
     onChange: (id) => ctx.setParams({ tab: id === 'movies' ? '' : id }),
   });
@@ -72,35 +78,6 @@ function calRow(m, when) {
         h('span', { class: 'pill muted' }, kind),
         m.hasFile ? h('span', { class: 'pill ok' }, 'Downloaded') : h('span', { class: 'pill warn' }, 'Pending'),
       ),
-    ),
-  );
-}
-
-async function tabHistory(root, arr) {
-  mount(root, skeletonList());
-  try {
-    const data = await arr.get('history?page=1&pageSize=40&sortKey=date&sortDirection=descending&includeMovie=true');
-    const records = data.records || [];
-    if (!records.length) return mount(root, empty('', 'No history yet'));
-    mount(root, h('div', { class: 'list' }, ...records.map(historyRow)));
-  } catch (err) {
-    mount(root, empty('', 'Failed to load history', err.message));
-  }
-}
-
-function historyRow(r) {
-  const info = arrEventInfo(r.eventType);
-  const title = (r.movie && r.movie.title) || r.sourceTitle || 'Unknown';
-  return h('div', { class: 'row' },
-    h('div', { class: 'poster', style: { width: '40px', height: '40px', fontSize: '16px' } }, ''),
-    h('div', { class: 'row-main' },
-      h('div', { class: 'row-title' }, title),
-      h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-        h('span', { class: `pill ${info.cls}` }, info.label),
-        r.quality && r.quality.quality ? h('span', {}, r.quality.quality.name) : null,
-        r.date ? timeEl(r.date) : null,
-      ),
-      r.movie && r.sourceTitle ? h('div', { class: 'row-sub' }, r.sourceTitle) : null,
     ),
   );
 }

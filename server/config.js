@@ -335,6 +335,20 @@ function applyServiceEnv(key, svc) {
   return svc;
 }
 
+// MOCK_AUTH=jellyfin,emby,oidc turns those sign-ins on in the demo, against
+// the demo's Jellyfin, Emby and "Demo SSO" (mock/oidcMock.js), for testing.
+// Demo passwords: cameron-demo (a Jellyfin/Emby admin), mum-demo.
+function mockAuth() {
+  const want = new Set(String(process.env.MOCK_AUTH || '').split(',').map((x) => x.trim()).filter(Boolean));
+  if (!want.size) return { enabled: false };
+  return {
+    enabled: false,
+    jellyfin: { enabled: want.has('jellyfin'), service: 'jellyfin' },
+    emby: { enabled: want.has('emby'), service: 'emby' },
+    oidc: { enabled: want.has('oidc'), name: 'Demo SSO', issuer: `http://127.0.0.1:${MOCK_PORTS.oidc}`, clientId: 'arrcc-demo', clientSecret: 'demo-secret', adminGroups: ['arrcc-admins'], userGroups: ['family'], allowAnyUser: true, defaultRole: 'guest' },
+  };
+}
+
 function buildMockConfig() {
   const mk = (key, label, type, port) => ({
     label,
@@ -355,7 +369,7 @@ function buildMockConfig() {
     // The demo's plex.tv (users, friends, sharing) lives in its Plex mock.
     plexTvBase: `http://127.0.0.1:${MOCK_PORTS.plex}/__plextv`,
     mock: true,
-    auth: { enabled: false },
+    auth: mockAuth(),
     services: {
       sonarr: mk('sonarr', 'Sonarr', 'sonarr', MOCK_PORTS.sonarr),
       'sonarr-anime': mk('sonarr-anime', 'Sonarr (Anime)', 'sonarr', MOCK_PORTS.sonarrAnime),

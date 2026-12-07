@@ -7,6 +7,7 @@ import { settingsLayout } from '../lib/settingsLayout.js';
 import { webhooksCard } from '../lib/webhooksUI.js';
 import { openSetupWizard } from '../lib/setupWizard.js';
 import { accountSecurityCard } from '../lib/accountSecurity.js';
+import { calendarFeedCard } from '../lib/calendarFeedUI.js';
 import { doctorCard, lastDoctorSummary } from '../lib/setupDoctorUI.js';
 import { compatCard, lastCompatSummary } from '../lib/compatUI.js';
 import { clearPersistedCache } from '../lib/cache.js';
@@ -57,16 +58,16 @@ export async function renderSettings(root, ctx) {
   // this too; hiding the cards just avoids buttons that would be refused.
   const role = localMode ? 'admin' : currentRole(cfg);
   const admin = role === 'admin';
-  const plexAuth = !localMode && cfg.auth && cfg.auth.plexEnabled;
+  const plexAuth = !localMode && cfg.auth && (cfg.auth.accounts || cfg.auth.plexEnabled);
 
   const general = h('div', { class: 'card' },
     h('h3', {}, 'General'),
     settingRow('Mode', cfg.mock ? h('span', { class: 'pill warn' }, 'Demo (mock data)') : h('span', { class: 'pill ok' }, 'Live')),
     settingRow('Services configured', String(state.services.length)),
     settingRow('Dashboard', h('span', { class: 'dim' }, 'Arr Command Center')),
-    (cfg.auth && cfg.auth.plexEnabled)
+    (cfg.auth && (cfg.auth.accounts || cfg.auth.plexEnabled))
       ? settingRow('Signed in as', h('span', {},
-          h('span', { style: { marginRight: '10px' } }, cfg.auth.user || 'unknown'),
+          h('span', { style: { marginRight: '10px' } }, cfg.auth.label || cfg.auth.user || 'unknown'),
           h('span', { class: `pill ${role === 'admin' ? 'ok' : role === 'user' ? 'info' : 'muted'}`, title: ROLE_INFO[role], style: { marginRight: '10px' } }, role),
           h('button', { class: 'btn sm', onclick: () => confirmModal({
             title: 'Sign out',
@@ -193,6 +194,7 @@ export async function renderSettings(root, ctx) {
     recapAvailable(state) ? { id: 'recap', tab: 'you', title: 'Year in review', nodes: [recapSettingsCard(ctx)], summary: `${recapYear()}`, keywords: ['tautulli', 'wrapped', 'recap', 'stats', 'hours watched', 'top shows'] } : null,
     localMode ? null : { id: 'sync', tab: 'you', title: 'Settings on every device', nodes: [prefSyncCard()], summary: () => prefSyncSummary(), keywords: ['sync', 'devices', 'account', 'follow', 'theme', 'pinned', 'workspaces'] },
     localMode ? null : { id: 'security', tab: 'you', title: 'Sign-in & security', nodes: [accountSecurityCard()], summary: () => fetchJson('/api/account').then((d) => (!d.plexAuth ? '' : `${d.twoFactor.enabled ? 'Two-factor on' : d.twoFactor.canEnroll ? 'Two-factor off' : ''}${d.twoFactor.canEnroll ? ' · ' : ''}${d.sessions.length} signed in`)), keywords: ['2fa', 'two-factor', 'totp', 'authenticator', 'sessions', 'sign out', 'devices', 'security'] },
+    localMode ? null : { id: 'calendar-feed', tab: 'you', title: 'Calendar feed', nodes: [calendarFeedCard()], summary: () => fetchJson('/api/calendar/feed').then((d) => (d.feed ? 'On' : 'Off')).catch(() => ''), keywords: ['ics', 'ical', 'webcal', 'apple calendar', 'google calendar', 'outlook', 'subscribe', 'upcoming'] },
     { id: 'favorites', tab: 'you', title: 'Favorites & navigation', nodes: [favoriteNavigationCard(ctx)], summary: pinned ? `${pinned} in the bottom bar` : '', keywords: ['bottom bar', 'sidebar', 'pin'], aliases: ['settings-favorites'] },
     { id: 'quick-add', tab: 'you', title: 'Quick Add', nodes: [quickAddSettingsCard(state)], summary: arrCount ? `Defaults for ${arrCount} ${arrCount === 1 ? 'app' : 'apps'}` : '', keywords: ['add', 'profile', 'root folder', 'monitor'], aliases: ['settings-quick-add'] },
     { id: 'overview', tab: 'you', title: 'Overview layout', nodes: [dashboardSettingsCard(ctx)], summary: 'Home widgets', keywords: ['home', 'widgets', 'dashboard', 'workspace'] },
@@ -214,7 +216,7 @@ export async function renderSettings(root, ctx) {
     admin ? { id: 'automation', tab: 'automation', title: 'Automation', nodes: [localMode ? serverOnlyCard('Automation') : h('div', { class: 'card', id: 'automation-panel' }, h('div', { class: 'dim' }, 'Loading…'))], summary: 'Queue cleaner and hunting', keywords: ['queue cleaner', 'hunt', 'stalled', 'missing'] } : null,
     admin ? { id: 'backups', tab: 'automation', title: 'Backups', nodes: [backupsCard(ctx)], summary: arrCount ? `${arrCount} ${arrCount === 1 ? 'app' : 'apps'}` : '', keywords: ['backup', 'restore', 'zip'], aliases: ['settings-backups'] } : null,
 
-    (plexAuth && admin) ? { id: 'users', tab: 'admin', title: 'Users & roles', nodes: [usersRolesCard()], summary: 'Sign in with Plex', keywords: ['roles', 'guest', 'admin', 'plex'], aliases: ['settings-users'] } : null,
+    (plexAuth && admin) ? { id: 'users', tab: 'admin', title: 'Users & roles', nodes: [usersRolesCard()], summary: 'Who can sign in', keywords: ['roles', 'guest', 'admin', 'plex', 'jellyfin', 'emby', 'oidc', 'sso'], aliases: ['settings-users'] } : null,
     (!localMode && admin) ? { id: 'activity', tab: 'admin', title: 'Activity log', nodes: [activityCard()], summary: () => fetchJson('/api/activity?limit=1000').then((list) => { const week = list.filter((e) => Date.now() - Date.parse(e.at) < 7 * 86400000).length; return `${week} ${week === 1 ? 'change' : 'changes'} this week`; }), keywords: ['audit', 'who', 'history', 'log'], aliases: ['settings-activity'] } : null,
     (!localMode && admin) ? { id: 'config-history', tab: 'admin', title: 'Settings changed', nodes: [configHistoryCard(ctx)], summary: () => fetchJson('/api/config-history?limit=500').then((list) => { const week = list.filter((e) => Date.now() - Date.parse(e.at) < 7 * 86400000).length; return list.length ? `${week} this week` : 'Nothing yet'; }), keywords: ['configure', 'undo', 'naming', 'json', 'history', 'settings'] } : null,
     (plexAuth && admin) ? { id: 'login-log', tab: 'admin', title: 'Login log', nodes: [h('div', { class: 'card', id: 'loginlog-panel' }, h('div', { class: 'dim' }, 'Loading…'))], summary: '', keywords: ['sign in', 'login'] } : null,

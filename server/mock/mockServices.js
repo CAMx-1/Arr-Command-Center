@@ -34,11 +34,15 @@ export const MOCK_PORTS = {
   tdarr: 18265,
   prowlarr: 19696,
   tmdb: 13900,
+  oidc: 13901,
 };
 
 import { createMockFs, sonarrDemoFs, radarrDemoFs, lidarrDemoFs } from './mockFs.js';
 import { mediaManagementDefaults, parseRelease, mountArrConfigMock, mountQualitySizeMock, mountProwlarrConfigMock, mountBazarrConfigMock, QBIT_PREFS, mountQbitConfigMock, SAB_CATEGORIES, sabCategoryCall, TRANSMISSION_SESSION, mountMediaServerConfigMock } from './configMocks.js';
 import { makeTmdb, mountSeerrDiscoverMock, seerrDetails } from './tmdbMock.js';
+import { mountArrHistory } from './historyMock.js';
+import { makeOidc } from './oidcMock.js';
+import { mountArrMaintenance } from './maintenanceMock.js';
 import { INTEGRATION_MOCK_PORTS, makePortainer, makeGlances, makePihole, makeAdguard, makeSyncthing, makeNavidrome, makePulsarr, makeUnraid, makeTruenasServer, makeUnpackerr, makeSpeedtest, makePlex } from './integrationMocks.js';
 import { DEMO_TAUTULLI_USERS, demoHistoryPage, demoPosterSvg } from './yearHistory.js';
 Object.assign(MOCK_PORTS, INTEGRATION_MOCK_PORTS);
@@ -685,20 +689,8 @@ function makeSonarr(opts = {}) {
     res.json(all.filter((r) => Date.parse(r.date) >= since));
   };
   app.get('/api/v3/history/since', (req, res) => importsSince(req, { json: (rows) => res.json(byEventType(rows, req.query.eventType, 'series').concat(opts.cleanupDemo ? byEventType(repeatHistory('series'), req.query.eventType, 'series').filter((r) => Date.parse(r.date) >= (Date.parse(req.query.date || 0) || 0)) : []).sort((a, b) => a.date.localeCompare(b.date))) }));
-  app.get('/api/v3/history', (req, res, next) => {
-    if (!req.query.eventType) return next();
-    importsSince({ query: {} }, { json: (rows) => {
-      const want = rows.filter((r) => String(req.query.eventType) !== '3' || r.eventType === 'downloadFolderImported').sort((a, b) => b.date.localeCompare(a.date))
-        .map((r) => { const o = { ...r }; if (req.query.includeSeries !== 'true') delete o.series; if (req.query.includeEpisode !== 'true') delete o.episode; if (req.query.includeMovie !== 'true') delete o.movie; return o; });
-      const size = Number(req.query.pageSize) || 10; const page = Number(req.query.page) || 1;
-      res.json({ page, pageSize: size, totalRecords: want.length, records: want.slice((page - 1) * size, page * size) });
-    } });
-  });
-  app.get('/api/v3/history', (req, res) => res.json({ page: 1, pageSize: 40, totalRecords: 3, records: [
-    { id: 1, eventType: 'downloadFolderImported', sourceTitle: 'Severance.S02E10.1080p.WEB-DL', date: new Date(Date.now() - 3600000).toISOString(), quality: { quality: { name: 'WEBDL-1080p' } }, series: { title: 'Severance' }, episode: { seasonNumber: 2, episodeNumber: 10 } },
-    { id: 2, eventType: 'downloadFailed', sourceTitle: 'The.Bear.S03E05.1080p', date: new Date(Date.now() - 9000000).toISOString(), quality: { quality: { name: 'WEBDL-1080p' } }, series: { title: 'The Bear' }, episode: { seasonNumber: 3, episodeNumber: 5 } },
-    { id: 3, eventType: 'grabbed', sourceTitle: 'Foundation.S02E01.2160p', date: new Date(Date.now() - 18000000).toISOString(), quality: { quality: { name: 'WEBDL-2160p' } }, series: { title: 'Foundation' }, episode: { seasonNumber: 2, episodeNumber: 1 } },
-  ] }));
+  mountArrHistory(app, { kind: 'series', imports: (cb) => importsSince({ query: {} }, { json: cb }) });
+  mountArrMaintenance(app, { base: '/api/v3', name: 'Sonarr', version: '4.0.10.2544' });
   app.get('/api/v3/episode', (req, res, next) => {
     if (!req.query.episodeIds) return next();
     const ids = new Set([].concat(req.query.episodeIds).map(Number));
@@ -1018,19 +1010,8 @@ function makeRadarr(opts = {}) {
     res.json(all.filter((r) => Date.parse(r.date) >= since));
   };
   app.get('/api/v3/history/since', (req, res) => importsSince(req, { json: (rows) => res.json(byEventType(rows, req.query.eventType, 'movie').concat(opts.cleanupDemo ? byEventType(repeatHistory('movie'), req.query.eventType, 'movie').filter((r) => Date.parse(r.date) >= (Date.parse(req.query.date || 0) || 0)) : []).sort((a, b) => a.date.localeCompare(b.date))) }));
-  app.get('/api/v3/history', (req, res, next) => {
-    if (!req.query.eventType) return next();
-    importsSince({ query: {} }, { json: (rows) => {
-      const want = rows.filter((r) => String(req.query.eventType) !== '3' || r.eventType === 'downloadFolderImported').sort((a, b) => b.date.localeCompare(a.date))
-        .map((r) => { const o = { ...r }; if (req.query.includeSeries !== 'true') delete o.series; if (req.query.includeEpisode !== 'true') delete o.episode; if (req.query.includeMovie !== 'true') delete o.movie; return o; });
-      const size = Number(req.query.pageSize) || 10; const page = Number(req.query.page) || 1;
-      res.json({ page, pageSize: size, totalRecords: want.length, records: want.slice((page - 1) * size, page * size) });
-    } });
-  });
-  app.get('/api/v3/history', (req, res) => res.json({ page: 1, pageSize: 40, totalRecords: 2, records: [
-    { id: 1, eventType: 'downloadFolderImported', sourceTitle: 'Dune.Part.Two.2024.2160p.WEB-DL', date: new Date(Date.now() - 3600000).toISOString(), quality: { quality: { name: 'WEBDL-2160p' } }, movie: { title: 'Dune: Part Two' } },
-    { id: 2, eventType: 'downloadFailed', sourceTitle: 'Furiosa.2024.1080p.WEBRip', date: new Date(Date.now() - 10800000).toISOString(), quality: { quality: { name: 'WEBRip-1080p' } }, movie: { title: 'Furiosa' } },
-  ] }));
+  mountArrHistory(app, { kind: 'movie', imports: (cb) => importsSince({ query: {} }, { json: cb }) });
+  mountArrMaintenance(app, { base: '/api/v3', name: 'Radarr', version: '5.11.0.9244' });
   app.get('/api/v3/queue', (req, res) => res.json({ page: 1, pageSize: 20, totalRecords: queue.length, records: queue }));
   app.delete('/api/v3/queue/:id', (req, res) => { queue = queue.filter(q => q.id !== Number(req.params.id)); res.json({}); });
   // Collections (Radarr v4.2+): isExisting comes from the library.
@@ -1278,8 +1259,43 @@ function makeOverseerr() {
     { id: 95396, mediaType: 'tv', name: 'Severance', firstAirDate: '2022-02-17', overview: 'Work and life, surgically divided.', mediaInfo: { status: 4 } },
     { id: 1064213, mediaType: 'movie', title: 'Anora', releaseDate: '2024-10-14', overview: 'A young sex worker marries the son of an oligarch.' },
   ];
-  const seerrUsers = [{ id: 1, displayName: 'cameron', plexUsername: 'cameron' }, { id: 3, displayName: 'alex', plexUsername: 'alex' }, { id: 4, displayName: 'jamie', plexUsername: 'jamie' }];
+  // Seerr's permission bits: ADMIN 2, MANAGE_USERS 8, MANAGE_REQUESTS 16,
+  // REQUEST 32, AUTO_APPROVE 128. The API key acts as user 1 unless
+  // X-API-User names another (as in Seerr). Jamie has a limit of one movie a
+  // week, so the demo can show a refused request.
+  const seerrUsers = [
+    { id: 1, displayName: 'cameron', plexUsername: 'cameron', email: 'cameron@example.com', plexId: 1001, permissions: 2, userType: 1 },
+    { id: 3, displayName: 'alex', plexUsername: 'alex', email: 'alex@example.com', plexId: 1003, permissions: 32, userType: 1 },
+    { id: 4, displayName: 'jamie', plexUsername: 'jamie', email: 'jamie@example.com', plexId: 1004, permissions: 32, userType: 1, movieQuotaLimit: 1, movieQuotaDays: 7 },
+    { id: 5, displayName: 'Mum', jellyfinUsername: 'mum', jellyfinUserId: 'b7c3d1f04a2e4f6c9d8e7a6b5c4d3e21', email: 'mum@example.com', permissions: 160, userType: 3 },
+  ];
+  // People the Plex server is shared with, for Seerr's Plex import.
+  const plexFriends = [
+    { id: '1003', title: 'alex', username: 'alex', email: 'alex@example.com' },
+    { id: '1004', title: 'jamie', username: 'jamie', email: 'jamie@example.com' },
+    { id: '1006', title: 'riley', username: 'riley', email: 'riley@example.com' },
+  ];
+  const seerrCaller = (req) => seerrUsers.find((u) => u.id === Number(req.get('x-api-user') || 1)) || null;
+  const hasPerm = (u, bits) => !!u && (u.permissions & 2 || bits.some((b) => u.permissions & b));
   app.get('/api/v1/user', (req, res) => res.json({ pageInfo: { pages: 1, results: seerrUsers.length }, results: seerrUsers }));
+  app.get('/api/v1/settings/public', (req, res) => res.json({ initialized: true, applicationTitle: 'Overseerr', newPlexLogin: true, mediaServerType: 1, localLogin: true }));
+  app.get('/api/v1/settings/plex/users', (req, res) => res.json(plexFriends));
+  app.post('/api/v1/user/import-from-plex', (req, res) => {
+    const ids = ((req.body && req.body.plexIds) || []).map(String);
+    const created = [];
+    for (const f of plexFriends.filter((x) => !ids.length || ids.includes(x.id))) {
+      if (seerrUsers.some((u) => String(u.plexId) === f.id)) continue;
+      const u = { id: 10 + seerrUsers.length, displayName: f.username, plexUsername: f.username, email: f.email, plexId: Number(f.id), permissions: 32, userType: 1 };
+      seerrUsers.push(u); created.push(u);
+    }
+    res.status(201).json({ createdUsers: created, refreshedUsers: 0 });
+  });
+  app.get('/api/v1/user/:id/quota', (req, res) => {
+    const u = seerrUsers.find((x) => x.id === Number(req.params.id));
+    if (!u) return res.status(404).json({ message: 'User not found' });
+    const used = u.movieQuotaLimit ? requests.filter((r) => r.requestedBy && r.requestedBy.id === u.id && r.type === 'movie' && Date.now() - Date.parse(r.createdAt) < u.movieQuotaDays * 86400000).length : 0;
+    res.json({ movie: { days: u.movieQuotaDays || 0, limit: u.movieQuotaLimit || 0, used, remaining: u.movieQuotaLimit ? Math.max(0, u.movieQuotaLimit - used) : undefined, restricted: !!u.movieQuotaLimit && used >= u.movieQuotaLimit }, tv: { days: 0, limit: 0, used: 0, restricted: false } });
+  });
   app.get('/api/v1/search', (req, res) => {
     const q = (req.query.query || '').toString().toLowerCase().trim();
     const words = q.split(/\s+/).filter(Boolean);
@@ -1297,8 +1313,18 @@ function makeOverseerr() {
     if (!b.mediaType || !b.mediaId) return res.status(400).json({ message: 'mediaType and mediaId are required' });
     if (requests.some((x) => x.media && x.media.tmdbId === b.mediaId && x.type === b.mediaType)) return res.status(409).json({ message: 'Request for this media already exists.' });
     const cat = CATALOG.find((c) => c.id === b.mediaId) || {};
-    const user = seerrUsers.find((u) => u.id === b.userId) || { id: 1, displayName: 'cameron' };
-    const nr = { id: 100 + requests.length, status: 1, type: b.mediaType, createdAt: new Date().toISOString(), seasons: b.mediaType === 'tv' ? [{ seasonNumber: 1 }] : undefined, media: { tmdbId: b.mediaId, status: 2, mediaType: b.mediaType, title: cat.title || cat.name }, requestedBy: user };
+    const caller = seerrCaller(req);
+    if (!caller) return res.status(403).json({ message: 'You do not have permission to access this endpoint' });
+    if (b.userId && !hasPerm(caller, [8, 16])) return res.status(403).json({ message: 'You do not have permission to modify the request user.' });
+    const user = (b.userId && seerrUsers.find((u) => u.id === Number(b.userId))) || caller;
+    if (!hasPerm(user, [32])) return res.status(403).json({ message: `You do not have permission to make ${b.mediaType === 'tv' ? 'series' : 'movie'} requests.` });
+    if (b.mediaType === 'movie' && user.movieQuotaLimit) {
+      const used = requests.filter((r) => r.requestedBy && r.requestedBy.id === user.id && r.type === 'movie' && Date.now() - Date.parse(r.createdAt) < user.movieQuotaDays * 86400000).length;
+      if (used >= user.movieQuotaLimit) return res.status(403).json({ message: 'Movie Quota exceeded.' });
+    }
+    // Approval follows the caller, as in Seerr.
+    const approved = hasPerm(caller, [16, 128]);
+    const nr = { id: 100 + requests.length, status: approved ? 2 : 1, type: b.mediaType, createdAt: new Date().toISOString(), seasons: b.mediaType === 'tv' ? [{ seasonNumber: 1 }] : undefined, media: { tmdbId: b.mediaId, status: approved ? 3 : 2, mediaType: b.mediaType, title: cat.title || cat.name }, requestedBy: { id: user.id, displayName: user.displayName, plexUsername: user.plexUsername, email: user.email } };
     requests.push(nr);
     res.status(201).json(nr);
   });
@@ -1513,6 +1539,7 @@ function makeProwlarr() {
   app.use(express.json());
   mountBackupMock(app, 'prowlarr', 'v1');
   app.get('/api/v1/system/status', (req, res) => res.json({ appName: 'Prowlarr', instanceName: 'Prowlarr (mock)', version: '1.28.2.4885', isDocker: true }));
+  mountArrMaintenance(app, { base: '/api/v1', name: 'Prowlarr', version: '1.28.2.4885' });
   const CAT_IDS = { Movies: 2000, Audio: 3000, PC: 4000, TV: 5000, Books: 7000 };
   const cats = (names) => ({ categories: names.map((name) => ({ id: CAT_IDS[name], name, subCategories: [] })) });
   let indexers = [
@@ -2067,6 +2094,8 @@ function makeMediaServer(kind) {
   ];
   app.use((req, res, next) => {
     recordCf(kind, req);
+    // Signing in and out needs no API key, as on the real servers.
+    if (req.method === 'POST' && (req.path === '/Users/AuthenticateByName' || req.path === '/Sessions/Logout')) return next();
     // Jellyfin 12: legacy X-Emby-Token / api_key are disabled by default; only
     // the standard Authorization: MediaBrowser Token="…" header is accepted.
     // Emby still uses X-Emby-Token.
@@ -2158,8 +2187,24 @@ function makeMediaServer(kind) {
   const accounts = [
     { Id: `${kind}-admin`, Name: 'cameron', PrimaryImageTag: 'user1', LastLoginDate: new Date(now - 3600000).toISOString(), Policy: { IsAdministrator: true, IsDisabled: false } },
     { Id: `${kind}-guest`, Name: 'Guest', LastLoginDate: new Date(now - 86400000).toISOString(), Policy: { IsAdministrator: false, IsDisabled: false } },
+    // Mum is in Seerr as a Jellyfin user (same id), for "requests are filed as you".
+    { Id: kind === 'jellyfin' ? 'b7c3d1f04a2e4f6c9d8e7a6b5c4d3e21' : `${kind}-mum`, Name: 'Mum', LastLoginDate: new Date(now - 2 * 86400000).toISOString(), Policy: { IsAdministrator: false, IsDisabled: false } },
   ];
   app.get('/Users', (req, res) => res.json(accounts));
+  // Sign in with Jellyfin/Emby: the demo passwords are the user name + "-demo"
+  // (cameron-demo, mum-demo); Guest has no password. Logout ends the token.
+  const signedIn = new Set();
+  app.post('/Users/AuthenticateByName', (req, res) => {
+    const b = req.body || {};
+    const u = accounts.find((a) => a.Name.toLowerCase() === String(b.Username || '').toLowerCase());
+    const want = u ? (u.Name === 'Guest' ? '' : `${u.Name.toLowerCase()}-demo`) : null;
+    if (!u || String(b.Pw ?? '') !== want) return res.status(401).send('Error processing request.');
+    const token = `${kind}-token-${Math.random().toString(16).slice(2)}`;
+    signedIn.add(token);
+    res.json({ User: { Id: u.Id, Name: u.Name, ServerId: `${kind}-server`, Policy: u.Policy }, AccessToken: token, ServerId: `${kind}-server`, SessionInfo: { Id: 'session', DeviceId: 'x' } });
+  });
+  app.post('/Sessions/Logout', (req, res) => { const m = /Token="([^"]+)"/.exec(String(req.get('authorization') || req.get('x-emby-authorization') || '')); if (m) signedIn.delete(m[1]); res.status(204).end(); });
+  app.get('/__signedIn', (req, res) => res.json({ count: signedIn.size }));
   const cfgMock = mountMediaServerConfigMock(app, { kind, users: accounts });
   app.get(['/Items/:id/Images/Primary', '/Users/:id/Images/Primary'], (req, res) => res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="100%" height="100%" fill="#334155"/><text x="50%" y="50%" fill="white" text-anchor="middle">MEDIA</text></svg>'));
   return app;
@@ -3566,6 +3611,7 @@ export function startMockServices() {
     ['unraid', makeUnraid(), MOCK_PORTS.unraid],
     ['truenas', makeTruenasServer(), MOCK_PORTS.truenas],
     ['tmdb', makeTmdb(), MOCK_PORTS.tmdb],
+    ['oidc', makeOidc({ port: MOCK_PORTS.oidc }), MOCK_PORTS.oidc],
   ];
   const servers = [];
   for (const [name, app, port] of defs) {

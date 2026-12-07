@@ -68,9 +68,13 @@ export function createBotCore({ cfg, store, get = serviceGet, send = serviceRequ
     const st = r.mediaInfo && r.mediaInfo.status;
     if (st === 5) return `${titleOf(r)} is already available.`;
     if (st === 2 || st === 3 || st === 4) return `${titleOf(r)} is already ${SEERR_STATUS[st]}.`;
-    const body = { mediaType: r.mediaType, mediaId: r.id, ...(r.mediaType === 'tv' ? { seasons: 'all' } : {}), ...(user.seerrUserId ? { userId: Number(user.seerrUserId) } : {}) };
+    const body = { mediaType: r.mediaType, mediaId: r.id, ...(r.mediaType === 'tv' ? { seasons: 'all' } : {}) };
+    // As the chat's Seerr user (X-API-User), so Seerr applies that person's
+    // approval rules and limits. A userId in the body would only change
+    // "requested by": Seerr approves from the caller, the owner account.
+    const asUser = user.seerrUserId ? { 'X-API-User': String(Number(user.seerrUserId)) } : undefined;
     let made;
-    try { made = await send(svc, 'api/v1/request', { method: 'POST', body }); }
+    try { made = await send(svc, 'api/v1/request', { method: 'POST', body, headers: asUser }); }
     catch (e) {
       if (e.status === 409) return `${titleOf(r)} has already been requested.`;
       const msg = e.body && (e.body.message || e.body.error);

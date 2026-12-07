@@ -60,3 +60,23 @@
 .login-code p { margin: 0; font-size: 13px; }
 .login-code .input { text-align: center; font-size: 20px; letter-spacing: 4px; }
 .login-code .login-btn { margin-top: 0; }
+
+/* Several ways to sign in, and the Jellyfin/Emby username form. */
+.login-face [hidden] { display: none !important; }
+.login-methods { width: 100%; display: grid; gap: 10px; margin-top: 18px; }
+.login-methods .login-btn { margin-top: 0; }
+.login-form { width: 100%; display: grid; gap: 8px; margin-top: 12px; }
+.login-form p { margin: 0 0 2px; font-size: 13px; }
+.login-form .input { padding: 10px 12px; font-size: 15px; }
+.login-form .login-btn { margin-top: 2px; }
+.login-link { background: none; border: 0; color: var(--text-dim); font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px; font: inherit; }
+.login-link:hover { color: var(--text); }
+@media (max-width: 560px) {
+  /* With a form open (password or two-factor), the box grows taller and the
+     logo and the "Sign in to continue" line make room, so nothing reaches the
+     hexagon's narrow top. */
+  .login-card.form-open { aspect-ratio: 0.92 / 1; }
+  .login-face.form-open .login-logo-chip, .login-face.form-open #login-intro { display: none; }
+  .login-face.form-open h1 { font-size: 16px; margin: 0 0 2px; }
+  .login-methods { gap: 8px; margin-top: 12px; }
+}

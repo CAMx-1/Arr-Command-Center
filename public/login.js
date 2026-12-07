@@ -1,8 +1,15 @@
-// Plex OAuth PIN flow (client side). Talks only to our own backend, which does
-// the Plex API calls and sets a signed session cookie on success.
+// The sign-in page: Plex (its PIN flow), Jellyfin or Emby (username and
+// password, checked by the server), and OIDC (a redirect to the provider).
+// Talks only to our own backend, which does the provider calls and sets a
+// signed session cookie on success.
 const btn = document.getElementById('plex-btn');
 const statusEl = document.getElementById('login-status');
+const methodsEl = document.getElementById('login-methods');
+const introEl = document.getElementById('login-intro');
+const msForm = document.getElementById('ms-form');
 let busy = false;
+// A form (password or two-factor) is open: on phones the box makes room for it.
+function formOpen(on) { for (const el of document.querySelectorAll('.login-card, .login-face')) el.classList.toggle('form-open', on); }
 
 // Clear any persisted pending-PIN state (both stores).
 function clearPending() {
@@ -234,7 +241,7 @@ async function passkeyAnswer() {
 // app, a recovery code, or a passkey. The server holds the sign-in for 5 min.
 function showCodeStep(methods) {
   const face = document.querySelector('.login-face');
-  btn.style.display = 'none';
+  methodsEl.hidden = true; msForm.hidden = true; formOpen(true);
   const form = document.createElement('form');
   form.className = 'login-code';
   form.autocomplete = 'off';
@@ -251,7 +258,7 @@ function showCodeStep(methods) {
   setStatus('');
   const finish = (d) => {
     setStatus(typeof d.recoveryLeft === 'number' ? `Signed in with a recovery code (${d.recoveryLeft} left). Redirecting…` : 'Signed in! Redirecting…');
-    setTimeout(() => { location.href = '/'; }, typeof d.recoveryLeft === 'number' ? 1500 : 0);
+    setTimeout(() => { location.href = safePath(d.next); }, typeof d.recoveryLeft === 'number' ? 1500 : 0);
   };
   // Passkey first when there is one: it's one tap.
   if (methods.passkey && passkeysUsable()) {
@@ -281,9 +288,157 @@ function showCodeStep(methods) {
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.authorized) return finish(d);
       setStatus(d.error || 'That code didn’t work.', true);
-      if (r.status === 401 && /expired|Start again/.test(d.error || '')) { form.remove(); btn.style.display = ''; btn.disabled = false; busy = false; }
+      if (r.status === 401 && /expired|Start again/.test(d.error || '')) { form.remove(); methodsEl.hidden = false; formOpen(false); btn.disabled = false; busy = false; }
       else { input.select(); }
     } catch { setStatus('Could not reach the server. Try again.', true); }
     finally { go.disabled = false; }
   });
 }
+
+// ---------------------------------------------------------------- other ways to sign in
+
+// Only a path on this site (no other host, not the API).
+function safePath(p) { return typeof p === 'string' && /^\/(?!\/)/.test(p) && !p.startsWith('/api/') ? p : '/'; }
+const returnPath = () => `/${location.hash || ''}`;
+const ERRORS = {
+  oidc_denied: () => 'Sign-in was cancelled.',
+  oidc_state: () => 'That sign-in expired or was already used. Try again.',
+  oidc_token: (n) => `${n} didn’t accept the sign-in. Try again; if it keeps failing, an admin can check the server log.`,
+  oidc_verify: (n) => `${n}’s answer couldn’t be checked. Try again; if it keeps failing, an admin can check the server log.`,
+  oidc_error: (n) => `${n} reported a problem with the sign-in. Try again.`,
+  oidc_config: (n) => `${n} sign-in isn’t set up correctly. An admin can check the server log.`,
+  oidc_off: () => 'That way of signing in is off.',
+  oidc_busy: () => 'Too many sign-ins at once. Try again in a minute.',
+  oidc_conflict: (n) => `That ${n} username already belongs to another ${n} account here. Ask an admin to check Settings → Users & roles.`,
+  not_allowed: (n, who) => `This ${n} account${who ? ` (${who})` : ''} isn’t allowed here. Ask an admin to add it in Settings → Users & roles.`,
+};
+const native = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+const plugin = (name) => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
+
+function methodButton(label, onClick, primary) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = `btn login-btn${primary ? ' primary' : ''}`; b.textContent = label;
+  b.addEventListener('click', onClick);
+  methodsEl.appendChild(b);
+  return b;
+}
+
+// Jellyfin and Emby: the account's own username and password.
+function showPasswordForm(kind, label) {
+  methodsEl.hidden = true; msForm.hidden = false; setStatus('');
+  formOpen(true);
+  document.getElementById('ms-title').textContent = `Sign in with your ${label} account.`;
+  msForm.dataset.kind = kind;
+  document.getElementById('ms-user').focus();
+}
+document.getElementById('ms-back').addEventListener('click', () => { msForm.hidden = true; methodsEl.hidden = false; setStatus(''); formOpen(false); });
+msForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const go = document.getElementById('ms-go');
+  const username = document.getElementById('ms-user').value.trim();
+  const password = document.getElementById('ms-pass').value;
+  if (!username) return setStatus('Enter your username.', true);
+  go.disabled = true; setStatus('Signing in…');
+  try {
+    const r = await fetch('/api/auth/mediaserver/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: msForm.dataset.kind, username, password, next: returnPath() }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.mfaRequired) { document.getElementById('ms-pass').value = ''; return showCodeStep(d.methods || { code: true, recovery: true }); }
+    if (r.ok && d.authorized) { setStatus('Signed in! Redirecting…'); location.href = safePath(d.next); return; }
+    setStatus(d.error || 'That didn’t work. Try again.', true);
+    document.getElementById('ms-pass').select();
+  } catch { setStatus('Could not reach the server. Try again.', true); }
+  finally { go.disabled = false; }
+});
+
+// OIDC in the iOS app: sign in in Safari (saved passwords and passkeys work
+// there), then the server hands back a one-time ticket through arrcc://.
+// Only this WebView knows the secret that turns the ticket into a session.
+const SECRET_KEY = 'acc:oidc-secret';
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// SHA-256 for pages served over plain http (a LAN address), where
+// crypto.subtle isn't available.
+function sha256(bytes) {
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const len = bytes.length; const padded = new Uint8Array(((len + 9 + 63) >> 6) << 6);
+  padded.set(bytes); padded[len] = 0x80;
+  new DataView(padded.buffer).setUint32(padded.length - 4, len * 8);
+  const w = new Uint32Array(64); const rot = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    const dv = new DataView(padded.buffer, off, 64);
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(i * 4);
+    for (let i = 16; i < 64; i++) { const s0 = rot(w[i - 15], 7) ^ rot(w[i - 15], 18) ^ (w[i - 15] >>> 3); const s1 = rot(w[i - 2], 17) ^ rot(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0; }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((x, i) => { H[i] = (H[i] + x) >>> 0; });
+  }
+  const out = new Uint8Array(32); const dv = new DataView(out.buffer);
+  H.forEach((x, i) => dv.setUint32(i * 4, x));
+  return out;
+}
+const digest = async (text) => { const bytes = new TextEncoder().encode(text); return window.crypto && crypto.subtle ? new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)) : sha256(bytes); };
+async function startAppOidc(label) {
+  const secretBytes = crypto.getRandomValues(new Uint8Array(32));
+  const secret = b64u(secretBytes);
+  const hash = b64u(await digest(secret));
+  try { sessionStorage.setItem(SECRET_KEY, secret); } catch { /* the redeem step will fail cleanly */ }
+  const url = `${location.origin}/api/auth/oidc/start?app=1&handoff=${encodeURIComponent(hash)}&next=${encodeURIComponent(returnPath())}`;
+  const browser = plugin('Browser');
+  setStatus(`Opening ${label}…`);
+  if (browser && browser.open) await browser.open({ url, presentationStyle: 'popover' });
+  else location.href = url;
+}
+function handleAppLink(url, label) {
+  let u; try { u = new URL(url); } catch { return; }
+  if (u.protocol !== 'arrcc:' || `${u.hostname}${u.pathname}` !== 'auth/oidc') return;
+  try { const b = plugin('Browser'); if (b && b.close) b.close(); } catch { /* already closed */ }
+  const err = u.searchParams.get('error');
+  if (err) return setStatus((ERRORS[err] || ERRORS.oidc_error)(label, u.searchParams.get('who')), true);
+  const ticket = u.searchParams.get('ticket');
+  let secret = ''; try { secret = sessionStorage.getItem(SECRET_KEY) || ''; sessionStorage.removeItem(SECRET_KEY); } catch { /* none */ }
+  if (!ticket || !secret) return setStatus(ERRORS.oidc_state(), true);
+  setStatus('Finishing sign-in…');
+  location.href = `/api/auth/oidc/redeem?ticket=${encodeURIComponent(ticket)}&secret=${encodeURIComponent(secret)}`;
+}
+
+async function initMethods() {
+  const q = new URLSearchParams(location.search);
+  let m = null;
+  try { const r = await fetch('/api/auth/methods', { cache: 'no-store' }); if (r.ok) m = await r.json(); } catch { /* keep the Plex button */ }
+  if (!m) return; // an older server, or blocked: Plex as before
+  const oidcLabel = (m.oidc && m.oidc.label) || 'SSO';
+  btn.hidden = !m.plex;
+  const others = [['jellyfin', m.jellyfin], ['emby', m.emby]].filter(([, x]) => x);
+  for (const [kind, x] of others) methodButton(`Sign in with ${x.label}`, () => showPasswordForm(kind, x.label), !m.plex && !m.oidc && kind === others[0][0]);
+  if (m.oidc) {
+    methodButton(`Sign in with ${oidcLabel}`, () => {
+      if (native()) startAppOidc(oidcLabel).catch((e) => setStatus(e.message, true));
+      else location.href = `/api/auth/oidc/start?next=${encodeURIComponent(returnPath())}`;
+    }, !m.plex);
+  }
+  const count = (m.plex ? 1 : 0) + others.length + (m.oidc ? 1 : 0);
+  introEl.textContent = count === 1 && m.plex ? 'Sign in with your Plex account to continue.' : 'Sign in to continue.';
+  // Only one way, with a password: show the form straight away.
+  if (count === 1 && others.length === 1) { showPasswordForm(others[0][0], others[0][1].label); document.getElementById('ms-back').hidden = true; }
+  // Back from the provider, or from the iOS app's Safari sign-in.
+  const err = q.get('error');
+  if (err) setStatus((ERRORS[err] || ERRORS.oidc_error)(oidcLabel, q.get('who')), true);
+  if (q.get('mfa') === '1') {
+    try {
+      const r = await fetch('/api/auth/2fa/methods', { cache: 'no-store' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) showCodeStep(d.methods || { code: true, recovery: true });
+      else setStatus(d.error || ERRORS.oidc_state(), true);
+    } catch { setStatus('Could not reach the server. Try again.', true); }
+  }
+  if (m.oidc && native()) {
+    const app = plugin('App');
+    try { if (app && app.addListener) await app.addListener('appUrlOpen', (e) => e && e.url && handleAppLink(e.url, oidcLabel)); } catch { /* ignore */ }
+  }
+  if (err || q.get('mfa')) { try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* ignore */ } }
+}
+initMethods();

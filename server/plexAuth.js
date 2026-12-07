@@ -12,6 +12,9 @@ import { createRoleDirectory } from './roles.js';
 import { createAuthLimiter } from './authGuard.js';
 import { createSessions, checkTotp, newSecret, otpauthUrl, newRecoveryCodes, useRecoveryCode, describeAgent } from './twoFactor.js';
 import { rpIdFor, registrationOptions, authenticationOptions, verifyRegistration, verifyAuthentication } from './webauthn.js';
+import { mediaServerSignIn } from './proxy.js';
+import { oidcSettings, createOidcClient, newSecret as randomToken, pkceChallenge, roleFromGroups } from './oidc.js';
+import { providerOf, accountKey, accountLabel, mediaServerSettings, mediaServerRole, PROVIDER_LABEL } from './signInProviders.js';
 
 const PLEX_API = 'https://plex.tv/api/v2';
 const COOKIE = 'acc_session';
@@ -67,20 +70,36 @@ function plexHeaders(clientId, product) {
 
 export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root, 'data'), authStore = store, onNewDevice = () => {} }) {
   const pcfg = (cfg.auth && cfg.auth.plex) || {};
-  const enabled = !!pcfg.enabled;
+  // Sign-in methods: Plex, Jellyfin, Emby (their own accounts) and OIDC. Any
+  // of them turns accounts on; sessions, roles and two-factor work the same.
+  const plexEnabled = !!pcfg.enabled;
+  const media = { jellyfin: mediaServerSettings(cfg, 'jellyfin'), emby: mediaServerSettings(cfg, 'emby') };
+  const oidc = oidcSettings(cfg);
+  const providerOn = { plex: plexEnabled, jellyfin: media.jellyfin.enabled && !!media.jellyfin.service, emby: media.emby.enabled && !!media.emby.service, oidc: oidc.ready };
+  const enabled = Object.values(providerOn).some(Boolean);
+  for (const kind of ['jellyfin', 'emby']) if (media[kind].enabled && !media[kind].service) console.warn(`[auth] Sign in with ${PROVIDER_LABEL[kind]} is on, but there's no ${PROVIDER_LABEL[kind]} service${cfg.auth[kind].service ? ` called "${cfg.auth[kind].service}"` : ''} to check passwords with. It stays off.`);
+  if (oidc.enabled && !oidc.ready) console.warn('[auth] Sign in with OIDC is on, but auth.oidc needs an issuer (https://…) and a clientId. It stays off.');
+  const oidcName = oidc.name;
+  // "Mum (Jellyfin)", with the name as the account itself spells it.
+  const labelOf = (id) => {
+    const p = providerOf(id);
+    if (p === 'plex') return accountLabel(id);
+    const r = acctGet(id);
+    return r && r.name ? `${r.name} (${p === 'oidc' ? oidcName : PROVIDER_LABEL[p]})` : accountLabel(id, { oidcName });
+  };
   const product = pcfg.product || 'Arr Command Center';
   const allowed = (pcfg.allowedUsers || []).map((u) => String(u).toLowerCase().trim()).filter(Boolean);
   const roles = createRoleDirectory(cfg, authStore);
-  const ttlSeconds = (pcfg.sessionDays || 30) * 86400;
-  const secureCookies = !!pcfg.secureCookies || process.env.SECURE_COOKIES === 'true';
+  const ttlSeconds = (pcfg.sessionDays || (cfg.auth && cfg.auth.sessionDays) || 30) * 86400;
+  const secureCookies = !!pcfg.secureCookies || !!(cfg.auth && cfg.auth.secureCookies) || process.env.SECURE_COOKIES === 'true';
   const allowAny = !!pcfg.allowAnyPlexUser || process.env.PLEX_ALLOW_ANY === 'true';
 
   // Fail-closed by default: an empty allowlist denies all logins unless the
   // operator explicitly opts into open access.
   const managedCount = () => { const l = typeof authStore.get === 'function' ? authStore.get('plexUsers', []) : []; return Array.isArray(l) ? l.length : 0; };
-  if (enabled && !allowed.length && !allowAny && !managedCount()) {
+  if (plexEnabled && !allowed.length && !allowAny && !managedCount()) {
     console.warn('[auth] Plex auth is ENABLED but the allowlist is EMPTY and allowAnyPlexUser is false — all logins will be DENIED. Add auth.plex.allowedUsers, or set auth.plex.allowAnyPlexUser: true to allow any Plex account.');
-  } else if (enabled && allowAny && !allowed.length) {
+  } else if (plexEnabled && allowAny && !allowed.length) {
     console.warn('[auth] Plex auth is ENABLED with allowAnyPlexUser=true — ANY Plex account can sign in. Set auth.plex.allowedUsers to restrict access.');
     if (!managedCount()) console.warn('[auth] No admin is listed, so every signed-in Plex user is an admin. Add yourself as an admin in Settings → Users & roles (or auth.plex.allowedUsers) to apply roles.');
   }
@@ -100,6 +119,37 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   const tfSet = (u, v) => { const all = { ...(kv.get(TF_NS, {}) || {}) }; if (v) all[tfKey(u)] = v; else delete all[tfKey(u)]; kv.set(TF_NS, all); };
   // Two-factor is on when there's an authenticator app or at least one passkey.
   const tfOn = (u) => { const r = tfGet(u); return !!r.secret || !!(r.passkeys && r.passkeys.length); };
+  // Each account that signed in: { provider, name, email, emailVerified,
+  // admin, groups, mediaUserId, plexId, lastSignIn }. Roles from a media
+  // server's administrators or OIDC groups come from here, and other apps
+  // (Seerr requests) find the person by it.
+  const ACCOUNTS_NS = 'signInAccounts';
+  const acctGet = (id) => ((kv.get(ACCOUNTS_NS, {}) || {})[tfKey(id)]) || null;
+  const acctSet = (id, rec) => { const all = { ...(kv.get(ACCOUNTS_NS, {}) || {}) }; all[tfKey(id)] = rec; kv.set(ACCOUNTS_NS, all); };
+  const lc = (v) => String(v || '').toLowerCase();
+  // The role of an account right now, or null. `candidate` is an account
+  // record that isn't saved yet (a sign-in being checked).
+  function roleFor(id, email, candidate = null) {
+    const p = providerOf(id);
+    if (!providerOn[p]) return null;
+    if (p === 'plex') return roles.lookup(id, email);
+    const acct = candidate || acctGet(id);
+    const verifiedEmail = acct && acct.email && (acct.emailVerified || (p === 'oidc' && oidc.trustEmail)) ? acct.email : '';
+    // A listed entry wins: the account itself, or (OIDC) its verified email.
+    const listed = roles.explicit(id, verifiedEmail);
+    if (listed) return listed;
+    return methodRole(p, acct, verifiedEmail);
+  }
+  // The role an unlisted Jellyfin, Emby or OIDC account gets from its own
+  // sign-in method (the server's administrators, groups, "anyone").
+  function methodRole(p, acct, verifiedEmail) {
+    if (!acct) return null;
+    if (p === 'oidc') {
+      if (oidc.admins.length && [acct.name, verifiedEmail].filter(Boolean).map(lc).some((x) => oidc.admins.includes(x))) return 'admin';
+      return roleFromGroups(acct.groups, oidc) || (oidc.allowAnyUser ? oidc.defaultRole : null);
+    }
+    return mediaServerRole(acct, media[p]);
+  }
   const VERIFY_MS = 10 * 60000; // how long "confirm it's you" lasts
   const rpIdOf = (req) => rpIdFor(req.headers.host);
   const passkeyView = (p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt || null, synced: !!p.synced, rpId: p.rpId });
@@ -189,7 +239,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   function sessionUser(req) {
     const s = verify(getCookie(req, COOKIE));
     if (!s) return null;
-    const role = roles.lookup(s.username, s.email);
+    const role = roleFor(s.username, s.email);
     if (!role) return null;
     if (s.sid) {
       const rec = sessions.get(s.sid);
@@ -228,20 +278,22 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
     return signIn && !first && rec.alerts;
   }
 
-  // Finish a sign-in: keep the Plex token server-side, log it, start a session.
-  // A sign-in with two-factor counts as "confirm it's you" for 10 minutes.
-  function completeSignIn(req, res, { uname, email, token, mfa }, extraCookies = []) {
-    try { authStore.set('plex', { token, user: uname, at: Date.now() }); } catch { /* best effort */ }
+  // Finish a sign-in: keep a Plex token server-side (Plex sign-ins only),
+  // note the account, log it, start a session. A sign-in with two-factor
+  // counts as "confirm it's you" for 10 minutes.
+  function completeSignIn(req, res, { uname, email, token, mfa, provider = 'plex', account = null }, extraCookies = []) {
+    if (provider === 'plex' && token) { try { authStore.set('plex', { token, user: uname, at: Date.now() }); } catch { /* best effort */ } }
+    try { acctSet(uname, { ...(account || {}), provider, name: (account && account.name) || uname, email: email || (account && account.email) || '', emailVerified: provider === 'plex' ? !!email : !!(account && account.emailVerified), lastSignIn: Date.now() }); } catch { /* best effort */ }
     const ua = req.headers['user-agent'] || '';
     let raw = deviceRaw(req); const deviceCookies = [];
     if (!raw) { raw = crypto.randomBytes(18).toString('base64url'); deviceCookies.push(deviceCookie(raw)); }
     let newDevice = false;
     try { newDevice = noteDevice(uname, raw, req, true); } catch { /* best effort */ }
-    try { authStore.push('loginLog', { user: uname, at: Date.now(), ip: clientIp(req), ua, device: describeAgent(ua), ...(mfa ? { mfa: true } : {}), ...(newDevice ? { newDevice: true } : {}) }); } catch { /* best effort */ }
+    try { authStore.push('loginLog', { user: uname, provider, at: Date.now(), ip: clientIp(req), ua, device: describeAgent(ua), ...(mfa ? { mfa: true } : {}), ...(newDevice ? { newDevice: true } : {}) }); } catch { /* best effort */ }
     const sid = sessions.create(uname, { ip: clientIp(req), ua, mfa, verifiedAt: mfa ? Date.now() : null });
     res.setHeader('Set-Cookie', [sessionCookie(sign(uname, email, sid), ttlSeconds), ...extraCookies, ...deviceCookies]);
     if (newDevice) {
-      try { onNewDevice({ user: uname, email, role: roles.lookup(uname, email), device: describeAgent(ua), ip: clientIp(req), at: Date.now(), mfa: !!mfa }); } catch { /* never block a sign-in */ }
+      try { onNewDevice({ user: uname, label: labelOf(uname), email, role: roleFor(uname, email), device: describeAgent(ua), ip: clientIp(req), at: Date.now(), mfa: !!mfa }); } catch { /* never block a sign-in */ }
     }
     return sid;
   }
@@ -252,11 +304,180 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
 
   router.get('/me', (req, res) => {
     const s = enabled ? sessionUser(req) : null;
-    res.json({ enabled, user: s ? s.username : null, role: enabled ? (s ? s.role : null) : 'admin' });
+    res.json({ enabled, user: s ? s.username : null, label: s ? labelOf(s.username) : null, provider: s ? providerOf(s.username) : null, role: enabled ? (s ? s.role : null) : 'admin' });
+  });
+
+  // ---- Which sign-in methods are on (the sign-in page) ----
+  router.get('/methods', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      plex: providerOn.plex,
+      jellyfin: providerOn.jellyfin ? { label: media.jellyfin.label } : null,
+      emby: providerOn.emby ? { label: media.emby.label } : null,
+      oidc: providerOn.oidc ? { label: oidcName } : null,
+    });
+  });
+
+  const sameText = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+  const methodsFor = (uname, req) => {
+    const rec = tfGet(uname); const rpId = rpIdOf(req);
+    return { code: !!rec.secret, recovery: (rec.recovery || []).length > 0, passkey: !!rpId && (rec.passkeys || []).some((x) => x.rpId === rpId) };
+  };
+  // Where a sign-in may return to: a path on this site, not the API.
+  const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)[^\s\\]*$/.test(n) && !n.startsWith('/api/') ? n : '/');
+  const providerName = (p) => (p === 'oidc' ? oidcName : media[p] ? media[p].label : PROVIDER_LABEL[p] || p);
+
+  // A checked account from Jellyfin, Emby or OIDC: refused (no role), the
+  // two-factor step, or signed in. `json` for the password form; otherwise
+  // the browser is redirected (OIDC).
+  function finishProvider(req, res, { id, email, account, json, next = '/', extraCookies = [] }) {
+    const role = roleFor(id, email, account);
+    if (!role) {
+      const msg = `This ${providerName(account.provider)} account (${account.name}) isn’t allowed here. Ask an admin to add it in Settings → Users & roles.`;
+      if (json) return res.status(403).json({ error: msg });
+      if (extraCookies.length) res.setHeader('Set-Cookie', extraCookies);
+      return res.redirect(302, `/login.html?error=not_allowed&who=${encodeURIComponent(account.name)}`);
+    }
+    if (tfOn(id)) {
+      const nonce = crypto.randomBytes(24).toString('base64url');
+      for (const [k, v] of pendingMfa) if (v.exp < Date.now()) pendingMfa.delete(k);
+      pendingMfa.set(nonce, { uname: id, email, token: null, provider: account.provider, account, next, exp: Date.now() + 5 * 60000, tries: 0 });
+      res.setHeader('Set-Cookie', [plainCookie(MFA_COOKIE, nonce, 300, '/api/auth'), ...extraCookies]);
+      if (json) return res.json({ authorized: false, mfaRequired: true, methods: methodsFor(id, req) });
+      return res.redirect(302, '/login.html?mfa=1');
+    }
+    completeSignIn(req, res, { uname: id, email, mfa: false, provider: account.provider, account }, extraCookies);
+    if (json) return res.json({ authorized: true, next });
+    return res.redirect(302, next);
+  }
+
+  // The second step's methods, after a redirect (OIDC) brought the browser back.
+  router.get('/2fa/methods', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const nonce = getCookie(req, MFA_COOKIE);
+    const p = nonce && pendingMfa.get(nonce);
+    if (!p || p.exp < Date.now()) return res.status(401).json({ error: 'This sign-in has expired. Start again.' });
+    res.json({ methods: methodsFor(p.uname, req), label: labelOf(p.uname) });
+  });
+
+  // ---- Sign in with Jellyfin or Emby: the account's own username and password ----
+  // Wrong passwords count against the browser's address and the username.
+  const passwordLimiter = createAuthLimiter({ maxFailures: 8, windowMs: 15 * 60000, baseLockMs: 5 * 60000 });
+  router.post('/mediaserver/login', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const kind = req.body && req.body.provider;
+    if (!['jellyfin', 'emby'].includes(kind) || !providerOn[kind]) return res.status(400).json({ error: 'That way of signing in is off' });
+    const username = String((req.body && req.body.username) || '').trim().slice(0, 128);
+    const password = String((req.body && req.body.password) || '').slice(0, 1024);
+    if (!username) return res.status(400).json({ error: 'Enter your username' });
+    const ipKey = `pw:${req.socket.remoteAddress || 'unknown'}`;
+    const userKey = `pw:${kind}:${username.toLowerCase()}`;
+    const wait = Math.max(passwordLimiter.blockedFor(ipKey), passwordLimiter.blockedFor(userKey));
+    if (wait) return res.status(429).json({ error: `Too many tries. Try again in ${Math.ceil(wait / 60000)} min.` });
+    let who;
+    try { who = await mediaServerSignIn(media[kind].service, { username, password, deviceId: `arrcc-${String(clientId).slice(0, 36)}` }); }
+    catch (e) {
+      if (e.status === 401) { passwordLimiter.fail(ipKey); passwordLimiter.fail(userKey); return res.status(401).json({ error: 'That username or password didn’t work.' }); }
+      return res.status(502).json({ error: e.message });
+    }
+    passwordLimiter.succeed(ipKey); passwordLimiter.succeed(userKey);
+    if (who.disabled) return res.status(403).json({ error: `This ${media[kind].label} account is turned off.` });
+    const id = accountKey(kind, who.name);
+    // A name belongs to the server's user it first signed in as (as for OIDC).
+    const prev = acctGet(id);
+    if (prev && prev.mediaUserId && String(prev.mediaUserId).replace(/-/g, '').toLowerCase() !== String(who.id).replace(/-/g, '').toLowerCase()) {
+      console.warn(`[auth] ${media[kind].label}: refused ${id}: another ${media[kind].label} user now has that name`);
+      return res.status(403).json({ error: `That ${media[kind].label} name already belongs to another account here. Ask an admin to check Settings → Users & roles.` });
+    }
+    return finishProvider(req, res, { id, email: '', account: { provider: kind, name: who.name, email: '', emailVerified: false, admin: who.admin, mediaUserId: who.id }, json: true, next: safeNext(req.body && req.body.next) });
+  });
+
+  // ---- Sign in with OIDC (Authentik, Authelia, Pocket ID, …) ----
+  // The flow's secrets stay here; the browser carries only the state, in a
+  // short-lived cookie checked on return. The iOS app signs in in Safari
+  // (where passwords and passkeys work) and gets a one-time ticket back
+  // through arrcc://; only the app's WebView, which holds the matching
+  // secret, can swap it for a session.
+  const OIDC_COOKIE = 'acc_oidc';
+  const oidcClient = providerOn.oidc ? createOidcClient(oidc) : null;
+  const oidcPending = new Map(); // state -> { nonce, verifier, redirectUri, next, exp, handoff }
+  const appTickets = new Map(); // ticket -> { id, email, account, handoff, next, exp }
+  const clearOidc = () => plainCookie(OIDC_COOKIE, '', 0, '/api/auth/oidc');
+  const redirectUriFor = (req) => {
+    if (oidc.redirectUri) return oidc.redirectUri;
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (req.socket.encrypted ? 'https' : 'http');
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    return `${proto}://${host}/api/auth/oidc/callback`;
+  };
+  const prune = (map) => { const t = Date.now(); for (const [k, v] of map) if (v.exp < t) map.delete(k); };
+
+  router.get('/oidc/start', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!providerOn.oidc) return res.redirect(302, '/login.html?error=oidc_off');
+    prune(oidcPending);
+    if (oidcPending.size > 1000) return res.redirect(302, '/login.html?error=oidc_busy');
+    const state = randomToken(); const nonce = randomToken(); const verifier = randomToken(48);
+    const handoff = req.query.app === '1' && /^[A-Za-z0-9_-]{43}$/.test(String(req.query.handoff || '')) ? String(req.query.handoff) : null;
+    const redirectUri = redirectUriFor(req);
+    let url;
+    try { url = await oidcClient.authorizeUrl({ state, nonce, verifier, redirectUri }); }
+    catch (e) { console.warn(`[auth] OIDC: ${e.message}`); return res.redirect(302, '/login.html?error=oidc_config'); }
+    oidcPending.set(state, { nonce, verifier, redirectUri, next: safeNext(req.query.next), exp: Date.now() + 10 * 60000, handoff });
+    res.setHeader('Set-Cookie', plainCookie(OIDC_COOKIE, state, 600, '/api/auth/oidc'));
+    res.redirect(302, url);
+  });
+
+  router.get('/oidc/callback', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const fail = (code) => { res.setHeader('Set-Cookie', clearOidc()); return res.redirect(302, `/login.html?error=${code}`); };
+    if (!providerOn.oidc) return fail('oidc_off');
+    const state = String(req.query.state || '');
+    const p = state ? oidcPending.get(state) : null;
+    if (p) oidcPending.delete(state); // single use
+    if (req.query.error) return fail(req.query.error === 'access_denied' ? 'oidc_denied' : 'oidc_error');
+    const cookieState = getCookie(req, OIDC_COOKIE);
+    if (!p || p.exp < Date.now() || !cookieState || !sameText(cookieState, state)) return fail('oidc_state');
+    let claims;
+    try { claims = await oidcClient.finish({ code: String(req.query.code || ''), verifier: p.verifier, nonce: p.nonce, redirectUri: p.redirectUri }); }
+    catch (e) { console.warn(`[auth] OIDC sign-in failed: ${e.message}`); return fail(e.code || 'oidc_verify'); }
+    const name = String(claims.preferred_username || claims.email || claims.sub).slice(0, 120);
+    const groups = claims[oidc.groupsClaim];
+    const email = claims.email ? String(claims.email).toLowerCase().slice(0, 254) : '';
+    const account = { provider: 'oidc', name, displayName: claims.name ? String(claims.name).slice(0, 120) : '', email, emailVerified: claims.email_verified === true, groups: (Array.isArray(groups) ? groups : groups ? [groups] : []).map(String).slice(0, 200), sub: String(claims.sub).slice(0, 255) };
+    const id = accountKey('oidc', name);
+    // A username is tied to the provider's id for the person (sub) the first
+    // time it signs in. Some providers let people change their username, and
+    // renaming yourself to someone else's name mustn't give you their account.
+    const prev = acctGet(id);
+    if (prev && prev.sub && prev.sub !== account.sub) {
+      console.warn(`[auth] OIDC: refused ${id}: the provider sent another person (sub) for that username`);
+      if (p.handoff) { res.setHeader('Set-Cookie', clearOidc()); return res.redirect(302, `arrcc://auth/oidc?error=oidc_conflict&who=${encodeURIComponent(name)}`); }
+      return fail('oidc_conflict');
+    }
+    if (p.handoff) {
+      res.setHeader('Set-Cookie', clearOidc());
+      if (!roleFor(id, email, account)) return res.redirect(302, `arrcc://auth/oidc?error=not_allowed&who=${encodeURIComponent(name)}`);
+      prune(appTickets);
+      const ticket = randomToken();
+      appTickets.set(ticket, { id, email, account, handoff: p.handoff, next: p.next, exp: Date.now() + 2 * 60000 });
+      return res.redirect(302, `arrcc://auth/oidc?ticket=${ticket}`);
+    }
+    return finishProvider(req, res, { id, email, account, json: false, next: p.next, extraCookies: [clearOidc()] });
+  });
+
+  // The iOS app's WebView swaps the ticket for a session, with the secret
+  // whose hash started the sign-in.
+  router.get('/oidc/redeem', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const ticket = String(req.query.ticket || ''); const secret = String(req.query.secret || '');
+    const x = appTickets.get(ticket);
+    appTickets.delete(ticket); // single use, whatever happens
+    if (!x || x.exp < Date.now() || !secret || !sameText(pkceChallenge(secret), x.handoff)) return res.redirect(302, '/login.html?error=oidc_state');
+    return finishProvider(req, res, { id: x.id, email: x.email, account: x.account, json: false, next: x.next });
   });
 
   router.post('/plex/pin', async (req, res) => {
-    if (!enabled) return res.status(400).json({ error: 'Plex auth is disabled' });
+    if (!plexEnabled) return res.status(400).json({ error: 'Sign in with Plex is off' });
     try {
       const r = await fetch(`${PLEX_API}/pins?strong=true`, { method: 'POST', headers: plexHeaders(clientId, product) });
       const data = await r.json();
@@ -284,7 +505,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   });
 
   router.get('/plex/check', async (req, res) => {
-    if (!enabled) return res.status(400).json({ error: 'Plex auth is disabled' });
+    if (!plexEnabled) return res.status(400).json({ error: 'Sign in with Plex is off' });
     const { pinId, code } = req.query;
     if (!pinId || !code) return res.status(400).json({ error: 'Missing pinId/code' });
     try {
@@ -308,13 +529,13 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
         // session starts until the code is right.
         const nonce = crypto.randomBytes(24).toString('base64url');
         for (const [k, v] of pendingMfa) if (v.exp < Date.now()) pendingMfa.delete(k);
-        pendingMfa.set(nonce, { uname, email, token: data.authToken, exp: Date.now() + 5 * 60000, tries: 0 });
+        pendingMfa.set(nonce, { uname, email, token: data.authToken, provider: 'plex', account: { plexId: user.id || null }, exp: Date.now() + 5 * 60000, tries: 0 });
         res.setHeader('Set-Cookie', plainCookie(MFA_COOKIE, nonce, 300, '/api/auth'));
         const rec = tfGet(uname); const rpId = rpIdOf(req);
         return res.json({ authorized: false, mfaRequired: true, user: { username: user.username },
           methods: { code: !!rec.secret, recovery: (rec.recovery || []).length > 0, passkey: !!rpId && (rec.passkeys || []).some((x) => x.rpId === rpId) } });
       }
-      completeSignIn(req, res, { uname, email, token: data.authToken, mfa: false });
+      completeSignIn(req, res, { uname, email, token: data.authToken, mfa: false, provider: 'plex', account: { plexId: user.id || null } });
       res.json({ authorized: true, user: { username: user.username, email: user.email, thumb: user.thumb } });
     } catch (e) {
       res.status(502).json({ authorized: false, error: 'Plex request failed: ' + e.message });
@@ -323,10 +544,10 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
 
   // Passkey for the second step: the challenge to sign.
   router.post('/2fa/passkey/options', (req, res) => {
-    if (!enabled) return res.status(400).json({ error: 'Plex auth is disabled' });
+    if (!enabled) return res.status(400).json({ error: 'Sign-in is off' });
     const nonce = getCookie(req, MFA_COOKIE);
     const p = nonce && pendingMfa.get(nonce);
-    if (!p || p.exp < Date.now()) return res.status(401).json({ error: 'This sign-in has expired. Start again with Plex.' });
+    if (!p || p.exp < Date.now()) return res.status(401).json({ error: 'This sign-in has expired. Start again.' });
     const rpId = rpIdOf(req);
     const mine = (tfGet(p.uname).passkeys || []).filter((x) => x.rpId === rpId);
     if (!rpId || !mine.length) return res.status(400).json({ error: 'No passkey is set up for this account on this address.' });
@@ -338,10 +559,10 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   // Second step of sign-in: a code from the authenticator app, a recovery
   // code, or a passkey.
   router.post('/2fa', (req, res) => {
-    if (!enabled) return res.status(400).json({ error: 'Plex auth is disabled' });
+    if (!enabled) return res.status(400).json({ error: 'Sign-in is off' });
     const nonce = getCookie(req, MFA_COOKIE);
     const p = nonce && pendingMfa.get(nonce);
-    if (!p || p.exp < Date.now()) return res.status(401).json({ error: 'This sign-in has expired. Start again with Plex.' });
+    if (!p || p.exp < Date.now()) return res.status(401).json({ error: 'This sign-in has expired. Start again.' });
     const limitKey = `2fa:${tfKey(p.uname)}`;
     const wait = codeLimiter.blockedFor(limitKey);
     if (wait) return res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(wait / 60000)} min.` });
@@ -359,12 +580,12 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
     if (!ok) {
       codeLimiter.fail(limitKey);
       if (++p.tries >= 5) pendingMfa.delete(nonce);
-      return res.status(401).json({ error: p.tries >= 5 ? 'Too many tries. Start again with Plex.' : why || 'That code didn’t work. Check the time on your phone and try the newest code.' });
+      return res.status(401).json({ error: p.tries >= 5 ? 'Too many tries. Start again.' : why || 'That code didn’t work. Check the time on your phone and try the newest code.' });
     }
     codeLimiter.succeed(limitKey);
     pendingMfa.delete(nonce);
-    completeSignIn(req, res, { uname: p.uname, email: p.email, token: p.token, mfa: true }, [plainCookie(MFA_COOKIE, '', 0, '/api/auth')]);
-    res.json({ authorized: true, recoveryLeft: usedRecovery ? (tfGet(p.uname).recovery || []).length : undefined });
+    completeSignIn(req, res, { uname: p.uname, email: p.email, token: p.token, mfa: true, provider: p.provider || 'plex', account: p.account || null }, [plainCookie(MFA_COOKIE, '', 0, '/api/auth')]);
+    res.json({ authorized: true, next: p.next || '/', recoveryLeft: usedRecovery ? (tfGet(p.uname).recovery || []).length : undefined });
   });
 
   router.post('/logout', (req, res) => {
@@ -375,7 +596,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   });
 
   // ---- Gate middleware ----
-  const ALLOW_UNAUTH = new Set(['/login.html', '/login.js', '/login.css', '/styles.css', '/favicon.ico', '/robots.txt', '/sw.js', '/manifest.webmanifest']);
+  const ALLOW_UNAUTH = new Set(['/login.html', '/login.js', '/login.css', '/styles.css', '/capacitor-bridge.js', '/favicon.ico', '/robots.txt', '/sw.js', '/manifest.webmanifest']);
   function middleware(req, res, next) {
     if (!enabled) return next();
     const p = req.path;
@@ -410,7 +631,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
   // ---- /api/account: your sessions and two-factor (behind the gate) ----
   const account = express.Router();
   account.use(express.json({ limit: '4kb' }));
-  const off = (res) => res.status(400).json({ error: 'Sessions and two-factor need Sign in with Plex turned on.' });
+  const off = (res) => res.status(400).json({ error: 'Sessions and two-factor need account sign-in (Plex, Jellyfin, Emby or SSO) turned on.' });
   const shape = (x, me) => ({ id: x.id, user: x.user, created: x.created, lastSeen: x.lastSeen, ip: x.ip, device: describeAgent(x.ua), mfa: !!x.mfa, current: x.id === me });
   const summary = (req) => {
     const rec = tfGet(req.plexUser);
@@ -418,7 +639,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
     const on = tfOn(req.plexUser); const rpId = rpIdOf(req);
     const sess = sessions.get(req.plexSession);
     return {
-      plexAuth: true, user: req.plexUser, role: req.plexRole,
+      plexAuth: true, user: req.plexUser, label: labelOf(req.plexUser), provider: providerOf(req.plexUser), role: req.plexRole,
       twoFactor: { enabled: on, totp: !!rec.secret, enabledAt: rec.enabledAt || null, recoveryLeft: (rec.recovery || []).length, canEnroll: admin || on,
         passkeys: (rec.passkeys || []).map(passkeyView), passkeyDomain: rpId, verifiedUntil: sess && sess.verifiedAt ? sess.verifiedAt + VERIFY_MS : null },
       sessions: sessions.list(req.plexUser).map((x) => shape(x, req.plexSession)),
@@ -558,7 +779,7 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
     if (tfOn(req.plexUser) && !recentlyVerified(req)) return res.status(403).json({ error: 'Confirm it’s you first.', needsVerification: true });
     const secret = newSecret();
     tfSet(req.plexUser, { ...rec, pending: { secret, at: Date.now() } });
-    res.json({ secret, otpauth: otpauthUrl(secret, req.plexUser) });
+    res.json({ secret, otpauth: otpauthUrl(secret, labelOf(req.plexUser)) });
   });
   account.post('/2fa/confirm', (req, res) => {
     if (!enabled) return off(res);
@@ -598,6 +819,29 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
 
   return {
     enabled, router, middleware, verify, roles, account, sessions,
+    plexEnabled, providers: { ...providerOn }, oidcName, labelOf,
+    // The signed-in account, for matching it to the person in other apps
+    // (Seerr requests, see seerrUsers.js). Null without account sign-in.
+    accountOf: (req) => {
+      if (!enabled || !req.plexUser) return null;
+      const provider = providerOf(req.plexUser);
+      const rec = acctGet(req.plexUser) || {};
+      if (provider === 'plex') return { provider, id: req.plexUser, name: req.plexUser, email: req.plexEmail || rec.email || '', emailVerified: !!(req.plexEmail || rec.email), plexId: rec.plexId || null };
+      return { provider, id: req.plexUser, name: rec.name || req.plexUser.replace(/^[a-z]+:/, ''), email: rec.email || '', emailVerified: !!rec.emailVerified || (provider === 'oidc' && oidc.trustEmail && !!rec.email), mediaUserId: rec.mediaUserId || null };
+    },
+    // An account's role right now (null once it lost access), for things
+    // that act for an account without a session, like its calendar address.
+    roleForAccount: (id, email) => (enabled ? roleFor(id, email) : 'admin'),
+    // The role a Jellyfin, Emby or OIDC account gets without a Users & roles
+    // entry (null for Plex accounts, whose fallback is allowAnyPlexUser).
+    methodRoleOf: (id) => {
+      const p = providerOf(id);
+      if (p === 'plex' || !providerOn[p]) return null;
+      const acct = acctGet(id);
+      return methodRole(p, acct, acct && acct.email && (acct.emailVerified || (p === 'oidc' && oidc.trustEmail)) ? acct.email : '');
+    },
+    // Accounts that have signed in, for suggestions in Users & roles.
+    knownAccounts: () => Object.entries(kv.get(ACCOUNTS_NS, {}) || {}).map(([id, r]) => ({ id, provider: (r && r.provider) || providerOf(id), label: labelOf(id), lastSignIn: (r && r.lastSignIn) || null })),
     // For other routes that want "confirm it's you" first (see index.js).
     twoFactorOn: (user) => tfOn(user), recentlyVerified,
     getCookie: (req) => { const s = verify(getCookie(req, COOKIE)); return s ? s.username : null; },

@@ -1,6 +1,8 @@
-// Settings → Users & roles (admin only, Sign in with Plex). Lists who may sign
-// in and their role, and lets an admin add, change or remove users. The server
-// enforces the roles; this card only edits the list.
+// Settings → Users & roles (admin only, with account sign-in). Lists who may
+// sign in and their role, and lets an admin add, change or remove users. Plex
+// accounts are a Plex username or email; others are named after their
+// sign-in method (jellyfin:mum, emby:dad, oidc:sam). The server enforces the
+// roles; this card only edits the list.
 import { h, mount, toast, confirmModal } from './ui.js';
 import { api } from './api.js';
 
@@ -14,10 +16,15 @@ export const ROLE_INFO = {
 // one operator, so they are an admin.
 export function currentRole(config) {
   const auth = config && config.auth;
-  if (!auth || !auth.plexEnabled) return 'admin';
+  if (!auth || !(auth.accounts || auth.plexEnabled)) return 'admin';
   return auth.role || 'guest';
 }
 export const isAdmin = (config) => currentRole(config) === 'admin';
+
+const METHODS = [['plex', 'Plex'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['oidc', 'SSO']];
+const METHOD_NAME = Object.fromEntries(METHODS);
+const methodKey = (id) => { const m = /^(jellyfin|emby|oidc):/.exec(String(id || '')); return m ? m[1] : 'plex'; };
+const methodOf = (id, data) => { const k = methodKey(id); return k === 'oidc' ? (data && data.oidcName) || 'SSO' : METHOD_NAME[k]; };
 
 // Through api.js, so role changes can ask "Confirm it's you" first.
 const call = (method, url, body) => (method === 'GET' ? api.getJson(url) : api.sendJson(url, body || {}, method));
@@ -33,7 +40,7 @@ export function usersRolesCard() {
   const card = h('div', { class: 'card', id: 'users-panel' }, h('div', { class: 'dim' }, 'Loading…'));
   const render = (data) => {
     if (!data.enabled) {
-      mount(card, h('p', { class: 'dim settings-copy' }, 'Roles apply when Sign in with Plex is turned on (auth.plex.enabled in config.json). Without it, anyone who can open the dashboard is an admin.'));
+      mount(card, h('p', { class: 'dim settings-copy' }, 'Roles apply when account sign-in is on: Plex, Jellyfin, Emby or SSO (auth.plex, auth.jellyfin, auth.emby or auth.oidc in config.json). Without it, anyone who can open the dashboard is an admin.'));
       return;
     }
     const list = h('div', { class: 'list' }, ...data.users.map((u) => {
@@ -41,41 +48,54 @@ export function usersRolesCard() {
       const fromConfig = u.source === 'config' && !u.overridden;
       return h('div', { class: 'row' },
         h('div', { class: 'row-main' },
-          h('div', { class: 'row-title' }, u.id, me ? h('span', { class: 'pill info', style: { marginLeft: '8px' } }, 'you') : null),
+          h('div', { class: 'row-title' }, u.label || u.id, me ? h('span', { class: 'pill info', style: { marginLeft: '8px' } }, 'you') : null),
           h('div', { class: 'meta-line' },
+            h('span', { class: 'pill muted' }, methodOf(u.id, data)),
             h('span', {}, ROLE_INFO[u.role]),
             u.source === 'config' ? h('span', { class: 'pill muted' }, u.overridden ? 'config.json, role changed here' : 'config.json') : null),
         ),
         h('div', { class: 'row-actions' },
           roleSelect(u.role, async (role, sel) => {
-            try { render({ ...data, ...(await call('POST', '/api/users', { id: u.id, role })) }); toast(`${u.id} is now ${role}`, 'success'); }
+            try { render({ ...data, ...(await call('POST', '/api/users', { id: u.id, role })) }); toast(`${u.label || u.id} is now ${role}`, 'success'); }
             catch (e) { sel.value = u.role; if (!e.cancelled) toast(e.message, 'error'); }
           }, me),
           fromConfig || me ? null : h('button', { class: 'btn sm danger', onclick: () => confirmModal({
-            title: 'Remove user', message: `${u.id} will be signed out and can no longer sign in.`, confirmLabel: 'Remove', danger: true,
+            title: 'Remove user', message: `${u.label || u.id} will be signed out and can no longer sign in.`, confirmLabel: 'Remove', danger: true,
             onConfirm: async () => { try { render({ ...data, ...(await call('DELETE', `/api/users/${encodeURIComponent(u.id)}`)) }); } catch (e) { if (!e.cancelled) toast(e.message, 'error'); } },
           }) }, 'Remove'),
         ),
       );
     }));
     const listId = 'users-suggest';
-    const idInput = h('input', { class: 'input', placeholder: 'Plex username or email', list: listId, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', style: { flex: '1', minWidth: '0' } });
+    const providers = data.providers || { plex: true };
+    const kinds = METHODS.filter(([k]) => providers[k]);
+    let kind = (kinds[0] || METHODS[0])[0];
+    const placeholder = () => (kind === 'plex' ? 'Plex username or email' : kind === 'oidc' ? `${data.oidcName || 'SSO'} username` : `${METHOD_NAME[kind]} username`);
+    const idInput = h('input', { class: 'input', placeholder: placeholder(), list: listId, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', style: { flex: '1', minWidth: '0' }, 'aria-label': 'Account' });
+    const kindSel = kinds.length > 1 ? h('select', { class: 'input', style: { width: 'auto' }, 'aria-label': 'Signs in with' }, ...kinds.map(([k, label]) => h('option', { value: k }, k === 'oidc' ? data.oidcName || label : label))) : null;
+    const suggest = h('datalist', { id: listId });
+    const fillSuggest = () => mount(suggest, ...(data.suggestions || []).filter((x) => methodKey(x) === kind).map((x) => h('option', { value: kind === 'plex' ? x : x.replace(/^[a-z]+:/, '') })));
+    if (kindSel) kindSel.addEventListener('change', () => { kind = kindSel.value; idInput.placeholder = placeholder(); fillSuggest(); });
+    fillSuggest();
     let newRole = 'user';
     const add = async () => {
-      const id = idInput.value.trim();
-      if (!id) return;
-      try { render({ ...data, ...(await call('POST', '/api/users', { id, role: newRole })) }); toast(`Added ${id}`, 'success'); }
+      const name = idInput.value.trim();
+      if (!name) return;
+      const id = kind === 'plex' || /^(jellyfin|emby|oidc):/.test(name) ? name : `${kind}:${name}`;
+      try { render({ ...data, ...(await call('POST', '/api/users', { id, role: newRole })) }); toast(`Added ${name}`, 'success'); }
       catch (e) { if (!e.cancelled) toast(e.message, 'error'); }
     };
     idInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
     mount(card,
-      h('p', { class: 'dim settings-copy' }, 'Who can sign in with Plex, and what they can do. Changes apply on their next request.'),
+      h('p', { class: 'dim settings-copy' }, 'Who can sign in, and what they can do. Changes apply on their next request.'),
       h('div', { class: 'meta-line', style: { margin: '0 0 10px' } }, ...Object.entries(ROLE_INFO).map(([r, d]) => h('span', {}, h('b', {}, r), ` — ${d}`))),
       list,
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
-        idInput, roleSelect(newRole, (r) => { newRole = r; }), h('button', { class: 'btn primary sm', onclick: add }, 'Add')),
-      h('datalist', { id: listId }, ...(data.suggestions || []).map((s) => h('option', { value: s }))),
-      data.allowAny ? h('p', { class: 'dim settings-copy' }, `Any Plex account may sign in (allowAnyPlexUser); people not listed here get the ${data.defaultRole} role.`) : null,
+        kindSel, idInput, roleSelect(newRole, (r) => { newRole = r; }), h('button', { class: 'btn primary sm', onclick: add }, 'Add')),
+      suggest,
+      providers.plex && data.allowAny ? h('p', { class: 'dim settings-copy' }, `Any Plex account may sign in (allowAnyPlexUser); people not listed here get the ${data.defaultRole} role.`) : null,
+      providers.jellyfin || providers.emby ? h('p', { class: 'dim settings-copy' }, 'Jellyfin and Emby administrators are admins here unless they’re listed with another role (auth.jellyfin.adminsAreAdmins / auth.emby.adminsAreAdmins).') : null,
+      providers.oidc ? h('p', { class: 'dim settings-copy' }, `${data.oidcName || 'SSO'} accounts can also get their role from groups (auth.oidc.adminGroups, userGroups, guestGroups). An entry for an email also covers the ${data.oidcName || 'SSO'} account with that verified email.`) : null,
       servicesPanel,
     );
   };

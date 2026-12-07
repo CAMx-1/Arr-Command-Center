@@ -356,7 +356,7 @@ function buildHive() {
     });
   }
   cells.push({ kind: 'settings', active: route === 'settings', title: 'Settings', icon: hiveImg('/icons/command-center.svg'), onClick: () => { location.hash = '#/settings'; } });
-  if (state.config.auth && state.config.auth.plexEnabled) {
+  if (state.config.auth && (state.config.auth.accounts || state.config.auth.plexEnabled)) {
     cells.push({ kind: 'logout', title: 'Log out', glyph: '⏻', onClick: () => confirmModal({
       title: 'Sign out', message: 'Are you sure you want to sign out?', confirmLabel: 'Sign out', danger: true,
       onConfirm: async () => { try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ } await clearPersistedCache(); location.href = '/login.html'; },
@@ -381,7 +381,7 @@ function buildHive() {
     h('span', { class: 'hive-icon' }, c.icon || h('span', { class: 'hive-glyph' }, c.glyph)),
   );
 
-  const bottomCount = (state.config.auth && state.config.auth.plexEnabled) ? 2 : 1; // Settings [+ Log out]
+  const bottomCount = (state.config.auth && (state.config.auth.accounts || state.config.auth.plexEnabled)) ? 2 : 1; // Settings [+ Log out]
   const split = isMobile ? { overflow: false } : splitHive(cells.length, { cap: HIVE_CAP, bottomCount });
 
   let railCells = cells;
@@ -461,7 +461,7 @@ function currentHiveSignature() {
     pinned: pinnedServices(),
     isMobile: isMobileHive(),
     hiveExpanded,
-    plexEnabled: !!(state.config && state.config.auth && state.config.auth.plexEnabled),
+    plexEnabled: !!(state.config && state.config.auth && (state.config.auth.accounts || state.config.auth.plexEnabled)),
     mock: !!(state.config && state.config.mock),
     cap: HIVE_CAP,
   });
@@ -1202,6 +1202,16 @@ function navigateFromOverlay(hash) {
 // can't leak into a later visit. The Library tab is pinned explicitly so a
 // remembered Queue/History tab (or a ?tab= already in the URL) can't win.
 export function openInArr(m) {
+  // Music and book apps: the release's own calendar, or (Readarr-type apps)
+  // the library filtered to the author.
+  if (m.svc.type === 'lidarr' || m.svc.type === 'bindery') {
+    try { localStorage.setItem(`tabs-${m.svc.key}`, 'calendar'); } catch { /* ignore */ }
+    return navigateFromOverlay(buildHash(m.svc.key, {}));
+  }
+  if (m.svc.type === 'readarr') {
+    try { localStorage.setItem(`tabs-${m.svc.key}`, 'library'); } catch { /* ignore */ }
+    return navigateFromOverlay(buildHash(m.svc.key, m.title ? { q: m.title } : {}));
+  }
   const libTab = m.svc.type === 'sonarr' ? 'series' : 'movies';
   try { localStorage.setItem(`tabs-${m.svc.key}`, libTab); } catch { /* ignore */ }
   navigateFromOverlay(buildHash(m.svc.key, { q: m.title }));
@@ -1490,8 +1500,8 @@ async function init() {
   });
   try {
     state.config = await api.config();
-    // Sign in with Plex role (admin | user | guest), for styling and views.
-    try { const auth = state.config && state.config.auth; document.documentElement.dataset.role = (auth && auth.plexEnabled) ? (auth.role || 'guest') : 'admin'; } catch { /* ignore */ }
+    // The signed-in account's role (admin | user | guest), for styling and views.
+    try { const auth = state.config && state.config.auth; document.documentElement.dataset.role = (auth && (auth.accounts || auth.plexEnabled)) ? (auth.role || 'guest') : 'admin'; } catch { /* ignore */ }
   } catch (err) {
     // Auth layers: when running on the server origin (native app after the
     // WebView navigated there, or the web/PWA build), an unauthenticated boot

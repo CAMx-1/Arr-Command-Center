@@ -46,6 +46,8 @@ function tmdbPoster(path) {
 
 // Submit a request with one automatic retry for transient errors; on persistent
 // failure, record it to the Failed Requests store (shown on the dashboard).
+// A refusal (no Seerr account, a request limit reached, no permission) shows
+// Seerr's reason instead: trying again wouldn't help.
 async function submitRequest(seerr, ctx, payload, title) {
   const svcKey = ctx.service.key;
   try {
@@ -58,6 +60,7 @@ async function submitRequest(seerr, ctx, payload, title) {
       try { await seerr.post('request', payload); toast(`Requested ${title}`, 'success'); return true; }
       catch (e2) { addFailed({ svcKey, payload, title, error: e2.message || 'Request failed' }); toast('Request failed — saved to Failed Requests', 'error', 3500); return false; }
     }
+    if (e1.status === 401 || e1.status === 403 || e1.status === 409) { toast(`Couldn’t request ${title}: ${e1.message || 'refused'}`, 'error', 8000); return false; }
     addFailed({ svcKey, payload, title, error: e1.message || 'Request failed' });
     toast('Request failed — saved to Failed Requests', 'error', 3500);
     return false;

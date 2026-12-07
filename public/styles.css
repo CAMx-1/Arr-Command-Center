@@ -2221,6 +2221,16 @@ html[data-theme="dark"] .queue-reason.soft { color: #fbbf24; }
 .history-detail { font-size: 12px; color: var(--text-dim); margin-top: 4px; overflow-wrap: anywhere; }
 .history-detail.bad { color: #b45309; }
 html[data-theme="dark"] .history-detail.bad { color: #fbbf24; }
+/* An event's details (Sonarr/Radarr History). */
+.hist-event-head { margin-bottom: 14px; }
+.hist-facts { display: grid; grid-template-columns: minmax(130px, max-content) minmax(0, 1fr); gap: 8px 18px; font-size: 13px; }
+.hist-fact { display: contents; }
+.hist-fact-value { overflow-wrap: anywhere; }
+.hist-link { margin: 16px 0 0; font-size: 13px; }
+@media (max-width: 720px) {
+  .hist-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .hist-fact > .dim { margin-top: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+}
 .system-actions { gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
 @media (max-width: 720px) {
   .import-editor-grid { grid-template-columns: 1fr; }
@@ -2500,3 +2510,15 @@ html[data-theme="dark"] .history-detail.bad { color: #fbbf24; }
   .dc-hex-title { font-size: 12px; -webkit-line-clamp: 2; }
   .dc-hex-sub, .dc-hex-extra, .dc-hex-text .pill { font-size: 10px; }
 }
+
+/* ---- Calendar feed (Settings → You, and Subscribe on the Calendar page) ---- */
+.cal-feed-url { margin: 4px 0 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.cal-feed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.cal-feed-kinds { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 10px; }
+.cal-feed-kind { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.cal-feed-kind input { width: 17px; height: 17px; accent-color: var(--accent); }
+/* Scheduled tasks and updates (Sonarr, Radarr, Prowlarr → System). */
+.arr-update { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.arr-update-version + .arr-update-version { margin-top: 6px; }
+.arr-changes { margin: 6px 0 10px; font-size: 13px; }
+.arr-changes ul { margin: 4px 0 0; padding-left: 20px; line-height: 1.6; }
