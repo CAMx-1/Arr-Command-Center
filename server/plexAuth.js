@@ -484,9 +484,9 @@ export function createPlexAuth(cfg, { root, publicDir, dataDir = path.join(root,
       if (!data || !data.id) return res.status(502).json({ error: 'Could not create Plex PIN' });
       let authUrl = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(clientId)}&code=${encodeURIComponent(data.code)}&context%5Bdevice%5D%5Bproduct%5D=${encodeURIComponent(product)}`;
       // Optional forwardUrl: after the user authorizes, Plex redirects the
-      // top-level page back here. This is what makes the flow work inside the
-      // native WKWebView (and Safari), where popups/new tabs are unreliable —
-      // login.js navigates the whole WebView to Plex and resumes on return.
+      // top-level page back here. login.js uses it where popups don't work (a
+      // browser that blocks them, or an iPhone app build without the in-app
+      // browser): it navigates the whole page to Plex and resumes on return.
       // Only accept same-origin http(s) forward targets to avoid open-redirects.
       const fwd = (req.body && req.body.forwardUrl) || '';
       if (fwd && /^https?:\/\//i.test(fwd)) {

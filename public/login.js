@@ -28,11 +28,14 @@ function setStatus(msg, isError) {
 }
 
 // Poll the backend "check" endpoint until Plex authorizes the PIN (or we fail /
-// time out). Shared by both the popup path and the forwardUrl-return path.
-function pollForAuth(pinId, code, popup) {
+// time out). Shared by the popup, the iPhone app's in-app browser and the
+// forwardUrl-return paths. closeWindow shuts the window Plex was opened in, if
+// any. Returns { done, last, stop }: last() looks once more (after any check in
+// flight), for when the user closes Plex's window.
+function pollForAuth(pinId, code, closeWindow = () => {}) {
   const start = Date.now();
   let finished = false;
-  let checking = false;
+  let inflight = null;
   let timer = null;
 
   const cleanup = () => {
@@ -42,28 +45,28 @@ function pollForAuth(pinId, code, popup) {
     window.removeEventListener('focus', onVisible);
   };
 
-  const checkOnce = async () => {
-    if (finished || checking) return;
+  const run = async () => {
     if (Date.now() - start > 180000) { // 3 min timeout
       cleanup(); busy = false; btn.disabled = false;
       clearPending();
+      closeWindow();
       setStatus('Sign-in timed out. Please try again.', true);
       return;
     }
-    checking = true;
     try {
       const cr = await fetch(`/api/auth/plex/check?pinId=${encodeURIComponent(pinId)}&code=${encodeURIComponent(code)}`);
       const cd = await cr.json();
+      if (finished) return; // stopped while this check was on its way
       if (cr.status === 403) {
         cleanup(); busy = false; btn.disabled = false;
         clearPending();
         setStatus(cd.error || 'This Plex account is not permitted.', true);
-        if (popup && !popup.closed) popup.close();
+        closeWindow();
         return;
       }
       if (cd.mfaRequired) {
         cleanup(); clearPending();
-        if (popup && !popup.closed) popup.close();
+        closeWindow();
         showCodeStep(cd.methods || { code: true, recovery: true });
         return;
       }
@@ -71,11 +74,15 @@ function pollForAuth(pinId, code, popup) {
         cleanup();
         clearPending();
         setStatus('Signed in! Redirecting…');
-        if (popup && !popup.closed) popup.close();
+        closeWindow();
         location.href = '/';
       }
     } catch { /* keep polling */ }
-    finally { checking = false; }
+  };
+  const checkOnce = () => {
+    if (finished) return Promise.resolve();
+    if (!inflight) inflight = run().finally(() => { inflight = null; });
+    return inflight;
   };
 
   // Mobile browsers throttle timers in backgrounded tabs, so re-check on
@@ -86,6 +93,41 @@ function pollForAuth(pinId, code, popup) {
 
   timer = setInterval(checkOnce, 2000);
   checkOnce();
+  return {
+    get done() { return finished; },
+    async last() { if (inflight) await inflight; await checkOnce(); return finished; },
+    stop: cleanup,
+  };
+}
+
+// The iPhone app: Plex's page opens in Safari's in-app browser, where the
+// keyboard, paste and saved passwords work as they do in Safari. (In the app's
+// own WebView the keyboard covered Plex's password field.) The app keeps
+// checking the PIN and closes the browser once Plex has answered. No return
+// address is sent: Plex would load this site in that browser, which doesn't
+// share the app's sign-in.
+async function plexInApp(browser, d) {
+  let handle = null;
+  const unlisten = () => { try { if (handle && handle.remove) handle.remove(); } catch { /* gone */ } handle = null; };
+  const close = () => {
+    unlisten();
+    try { Promise.resolve(browser.close()).catch(() => { /* already closed */ }); } catch { /* already closed */ }
+  };
+  const poll = pollForAuth(d.pinId, d.code, close);
+  try {
+    // The user closed Plex's window (Done, or swiped it away).
+    handle = await browser.addListener('browserFinished', async () => {
+      if (poll.done || await poll.last()) return; // Plex finished just before
+      poll.stop(); unlisten();
+      busy = false; btn.disabled = false;
+      setStatus('Plex sign-in was closed before it finished. Try again.', true);
+    });
+    await browser.open({ url: d.authUrl, presentationStyle: 'popover' });
+  } catch (e) {
+    poll.stop(); unlisten();
+    throw e;
+  }
+  if (!poll.done) setStatus('Waiting for Plex sign-in…');
 }
 
 // If we're returning from Plex (forwardUrl round-trip), resume polling for the
@@ -107,7 +149,7 @@ function pollForAuth(pinId, code, popup) {
   busy = true;
   btn.disabled = true;
   setStatus('Finishing Plex sign-in…');
-  pollForAuth(pending.pinId, pending.code, null);
+  pollForAuth(pending.pinId, pending.code);
 })();
 
 btn.addEventListener('click', async () => {
@@ -116,18 +158,22 @@ btn.addEventListener('click', async () => {
   btn.disabled = true;
   setStatus('Opening Plex…');
 
-  // Try to open a popup synchronously from the user gesture (Safari blocks
-  // window.open after an await). If the environment blocks popups — native
-  // WKWebView, in-app Safari (SFSafariViewController), or a mobile browser —
+  // The iPhone app opens Plex's page in Safari's in-app browser (plexInApp).
+  const browser = native() ? plugin('Browser') : null;
+  const inApp = !!(browser && browser.open && browser.addListener);
+
+  // Elsewhere, try to open a popup synchronously from the user gesture (Safari
+  // blocks window.open after an await). If the environment blocks popups (an
+  // app build without the in-app browser, in-app Safari, or a mobile browser),
   // window.open returns null (or an immediately-closed window). In that case we
   // fall back to a top-level navigation + forwardUrl round-trip, which is the
   // only reliable way to run Plex OAuth in those contexts. This detection is
   // environment-based, so it doesn't depend on user-agent sniffing.
   let popup = null;
-  try { popup = window.open('', 'plexAuth', 'width=800,height=720'); } catch (e) { popup = null; }
+  if (!inApp) { try { popup = window.open('', 'plexAuth', 'width=800,height=720'); } catch (e) { popup = null; } }
   const popupOk = !!popup && !popup.closed;
   // If we can't use a popup, do the redirect flow (needs a same-origin forwardUrl).
-  const useRedirect = !popupOk;
+  const useRedirect = !inApp && !popupOk;
 
   try {
     const forwardUrl = useRedirect ? `${location.origin}/login.html?plexReturn=1` : undefined;
@@ -149,6 +195,8 @@ btn.addEventListener('click', async () => {
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Could not start Plex sign-in');
 
+    if (inApp) { await plexInApp(browser, d); return; }
+
     if (useRedirect) {
       // Persist the pending PIN so we can resume when Plex forwards us back.
       try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ pinId: d.pinId, code: d.code, at: Date.now() })); } catch (e) {}
@@ -163,7 +211,7 @@ btn.addEventListener('click', async () => {
     // Desktop with a working popup.
     try { popup.location.href = d.authUrl; } catch (e) { /* ignore */ }
     setStatus('Waiting for Plex sign-in… (complete it in the Plex tab)');
-    pollForAuth(d.pinId, d.code, popup);
+    pollForAuth(d.pinId, d.code, () => { if (popup && !popup.closed) popup.close(); });
   } catch (e) {
     busy = false; btn.disabled = false;
     if (popup && !popup.closed) popup.close();
@@ -442,3 +490,47 @@ async function initMethods() {
   if (err || q.get('mfa')) { try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* ignore */ } }
 }
 initMethods();
+
+// ---------------------------------------------------------------- the iPhone app's keyboard
+
+// The app's Keyboard plugin stops its WebView from moving the page when the
+// keyboard opens (the app lays itself out around the keyboard instead), so a
+// field in the lower half of this page ended up under the keyboard. Move the
+// box up until the field being typed in, its form's button and any message sit
+// just above the keyboard. Also turn on the bar above the keyboard (Passwords,
+// Done) for saved passwords; the app turns it off again after sign-in.
+function installKeyboardLift() {
+  const keyboard = plugin('Keyboard');
+  const card = document.querySelector('.login-card');
+  if (!native() || !keyboard || !keyboard.addListener || !card) return;
+  try { Promise.resolve(keyboard.setAccessoryBarVisible && keyboard.setAccessoryBarVisible({ isVisible: true })).catch(() => {}); } catch { /* older app */ }
+  let height = 0;
+  // How far the box is moved right now (it may be on its way).
+  const moved = () => { const t = getComputedStyle(card).transform; return t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0; };
+  const lift = () => {
+    const field = document.activeElement;
+    if (!height || !field || field.tagName !== 'INPUT' || !card.contains(field)) return;
+    const now = moved();
+    const box = field.getBoundingClientRect();
+    let bottom = box.bottom;
+    const go = field.form && field.form.querySelector('button[type="submit"]');
+    if (go) bottom = Math.max(bottom, go.getBoundingClientRect().bottom);
+    if (statusEl.textContent.trim()) bottom = Math.max(bottom, statusEl.getBoundingClientRect().bottom);
+    // The plugin measures the keyboard from the bottom of the screen, which is
+    // at or below the bottom of the page, so this errs on the high side.
+    const keyboardTop = window.innerHeight - height;
+    // 12 px above the keyboard, but never past the top of the screen.
+    const up = Math.max(0, Math.min(bottom - now + 12 - keyboardTop, box.top - now - 8));
+    card.style.transform = up ? `translateY(${-Math.round(up)}px)` : '';
+  };
+  const shown = (info) => { height = Math.max(0, Number(info && info.keyboardHeight) || 0); lift(); };
+  const listen = (name, fn) => { try { Promise.resolve(keyboard.addListener(name, fn)).catch(() => {}); } catch { /* ignore */ } };
+  listen('keyboardWillShow', shown);
+  listen('keyboardDidShow', shown);
+  listen('keyboardWillHide', () => { height = 0; card.style.transform = ''; });
+  // Another field, the two-factor step taking the password form's place, or a
+  // message under the form.
+  document.addEventListener('focusin', lift);
+  new MutationObserver(lift).observe(statusEl, { childList: true, subtree: true, characterData: true });
+}
+installKeyboardLift();

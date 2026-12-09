@@ -146,6 +146,9 @@ export function installNativeKeyboardHandling(nav) {
   if (!isNativeApp()) return () => {};
   const keyboard = plugin('Keyboard');
   if (!keyboard?.addListener) return () => {};
+  // The sign-in page turns on the bar above the keyboard (Passwords, Done) for
+  // saved passwords. The app keeps the plugin's default: no bar.
+  try { Promise.resolve(keyboard.setAccessoryBarVisible?.({ isVisible: false })).catch(() => {}); } catch { /* optional */ }
   const handles = [];
   const listen = async (name, fn) => { try { handles.push(await keyboard.addListener(name, fn)); } catch { /* ignore */ } };
   listen('keyboardWillShow', (info = {}) => {

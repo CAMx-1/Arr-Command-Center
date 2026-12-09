@@ -25,6 +25,8 @@
   background: linear-gradient(150deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
   filter: drop-shadow(0 26px 66px rgba(76, 29, 149, 0.55));
+  /* In the iPhone app, login.js moves the box up above the keyboard. */
+  transition: transform 0.25s var(--ease);
 }
 .login-face {
   width: 100%; height: 100%; box-sizing: border-box;
@@ -67,7 +69,8 @@
 .login-methods .login-btn { margin-top: 0; }
 .login-form { width: 100%; display: grid; gap: 8px; margin-top: 12px; }
 .login-form p { margin: 0 0 2px; font-size: 13px; }
-.login-form .input { padding: 10px 12px; font-size: 15px; }
+/* 16 px: iPhones zoom in on smaller text fields when you tap them. */
+.login-form .input { padding: 10px 12px; font-size: 16px; }
 .login-form .login-btn { margin-top: 2px; }
 .login-link { background: none; border: 0; color: var(--text-dim); font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px; font: inherit; }
 .login-link:hover { color: var(--text); }

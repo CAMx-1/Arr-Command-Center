@@ -293,7 +293,9 @@ Where to find each **API key**:
 People can sign in with **Plex** (`auth.plex.enabled`), their **Jellyfin** or **Emby**
 account (`auth.jellyfin.enabled`, `auth.emby.enabled`), or **OIDC** single sign-on such as
 Authentik, Authelia, Pocket ID or Keycloak (`auth.oidc.enabled`). Any of them can be on at
-the same time; the sign-in page shows a button for each. With account sign-in on, each person
+the same time; the sign-in page shows a button for each. In the iPhone app, Plex's sign-in
+page opens in Safari's in-app browser, where typing, pasting and saved passwords work, and
+closes by itself when Plex is done. With account sign-in on, each person
 who signs in has a role:
 
 | Role | Can |
