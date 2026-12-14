@@ -453,7 +453,7 @@ async function renderAuthorPage(root, ctx, arr, authorId) {
   const foldBtn = h('button', { class: 'btn sm', type: 'button' }, 'Collapse all');
   const toolbar = h('div', { class: 'book-toolbar' },
     h('div', { class: 'book-toolbar-title' }, h('span', { class: 'section-title' }, 'Books'), countEl),
-    h('div', { class: 'book-tools' }, formatToggle, h('div', { class: 'lib-filter' }, search, filterSel), foldBtn),
+    h('div', { class: 'book-tools' }, formatToggle, h('div', { class: 'lib-filter' }, search, filterSel, foldBtn)),
   );
 
   const bookRow = (b, position) => {
@@ -506,18 +506,21 @@ async function renderAuthorPage(root, ctx, arr, authorId) {
       onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle(); } },
     },
     h('span', { class: 'season-caret' }, collapsed ? '\u25b8' : '\u25be'),
-    h('div', { class: 'season-title' }, g.name || (single ? 'Books' : 'Standalone and other books')),
-    h('span', { class: 'dim nowrap' }, `${onDisk}/${g.books.length} on disk${size ? ` · ${fmtBytes(size)}` : ''}`),
-    h('button', {
-      class: `btn sm hex-btn ${allMonitored ? 'primary' : ''}`, type: 'button', 'data-needs': 'write', style: { marginLeft: 'auto' },
-      title: allMonitored ? `Stop monitoring these ${g.books.length} books` : `Monitor these ${g.books.length} books`,
-      onclick: (e) => { e.stopPropagation(); setMonitored(g.books, !allMonitored, e.currentTarget); },
-    }, allMonitored ? 'Monitored' : monitoredIds.length ? `${monitoredIds.length}/${g.books.length} monitored` : 'Unmonitored'),
-    h('button', {
-      class: 'btn sm hex-btn', type: 'button', 'data-needs': 'write', disabled: monitoredIds.length ? null : 'disabled',
-      title: monitoredIds.length ? `Search for the ${plural(monitoredIds.length, 'monitored book')}` : 'Monitor a book first',
-      onclick: (e) => { e.stopPropagation(); searchBooks(arr, { name: 'BookSearch', bookIds: monitoredIds }, monitoredIds.length, g.name ? `the monitored books in ${g.name}` : plural(monitoredIds.length, 'monitored book')); },
-    }, 'Search'),
+    h('div', { class: 'series-label' },
+      h('div', { class: 'season-title' }, g.name || (single ? 'Books' : 'Standalone and other books')),
+      // No-break spaces: if the count wraps, it does so at the dot.
+      h('span', { class: 'dim series-count' }, `${onDisk}/${g.books.length}\u00a0on\u00a0disk${size ? ` · ${fmtBytes(size).replace(/ /g, '\u00a0')}` : ''}`)),
+    h('div', { class: 'series-actions' },
+      h('button', {
+        class: `btn sm hex-btn ${allMonitored ? 'primary' : ''}`, type: 'button', 'data-needs': 'write',
+        title: allMonitored ? `Stop monitoring these ${g.books.length} books` : `Monitor these ${g.books.length} books`,
+        onclick: (e) => { e.stopPropagation(); setMonitored(g.books, !allMonitored, e.currentTarget); },
+      }, allMonitored ? 'Monitored' : monitoredIds.length ? `${monitoredIds.length}/${g.books.length} monitored` : 'Unmonitored'),
+      h('button', {
+        class: 'btn sm hex-btn', type: 'button', 'data-needs': 'write', disabled: monitoredIds.length ? null : 'disabled',
+        title: monitoredIds.length ? `Search for the ${plural(monitoredIds.length, 'monitored book')}` : 'Monitor a book first',
+        onclick: (e) => { e.stopPropagation(); searchBooks(arr, { name: 'BookSearch', bookIds: monitoredIds }, monitoredIds.length, g.name ? `the monitored books in ${g.name}` : plural(monitoredIds.length, 'monitored book')); },
+      }, 'Search')),
     );
     return h('div', { class: 'season-block series-block' }, head, collapsed ? null : h('div', { class: 'list' }, ...g.books.map((b) => bookRow(b, g.positions.get(b.id)))));
   };

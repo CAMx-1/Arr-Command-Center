@@ -2130,6 +2130,12 @@ html.recap-overlay-open { overflow: hidden; }
 .book-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .series-head { flex-wrap: wrap; }
 .series-head .season-title { overflow-wrap: anywhere; }
+/* Title and count on the left, the buttons together on the right of the same
+   line. (Each item used to wrap on its own, so a long title pushed one or
+   both buttons onto the next line.) */
+.series-label { flex: 1 1 0; min-width: 5.5em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+/* On the narrowest screens the buttons drop below, together and on the right. */
+.series-actions { flex: 0 0 auto; display: flex; gap: 8px; margin-left: auto; }
 .book-info-head { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 14px; }
 .book-info-cover { width: 120px; border-radius: 10px; box-shadow: var(--shadow-sm); flex-shrink: 0; }
 .book-info-meta { min-width: 0; flex: 1; }
@@ -2149,8 +2155,15 @@ html.recap-overlay-open { overflow: hidden; }
   .author-stats { gap: 10px; font-size: 12px; }
   .author-actions { margin-top: 12px; }
   .book-tools { width: 100%; }
-  .book-tools .lib-filter { flex: 1 1 100%; }
-  .book-tools .lib-filter .lib-filter-search { flex: 1 1 auto; min-width: 0; max-width: none; }
+  /* The filter on its own line, then Which books and Expand all. (The select
+     ran off the side of the screen.) */
+  .book-tools .lib-filter { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
+  .book-tools .lib-filter .lib-filter-search { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .book-tools .lib-filter .lib-filter-select { flex: 1 1 0; min-width: 0; }
+  .book-tools .lib-filter > .btn { flex: 0 0 auto; }
+  /* Series: the count under the title, so the buttons keep their place. */
+  .series-label { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .series-count { font-size: 13px; }
   /* Long book lists: keep the cover beside the title instead of above it. */
   .row.book-row .row-main, .row.author-row .row-main { flex: 1 1 0; min-width: 0; }
   .row .book-actions > .row-actions { flex-basis: auto; margin-top: 0; }
