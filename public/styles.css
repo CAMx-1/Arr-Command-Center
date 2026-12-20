@@ -374,6 +374,14 @@ button { font-family: inherit; cursor: pointer; }
 .hex-stats .stat-value { font-size: 15px; }
 .hex-stats .stat-label { font-size: 8px; letter-spacing: 0.04em; }
 .hex-stats .dim { font-size: 10px; }
+/* Overview stats: the unit smaller than the number ("29.0 Mbps"), and values
+   and labels on one line each. (They wrapped onto a second line, which pushed
+   the row into the hexagon's narrowing bottom, where its sides cut it off.)
+   home.js shrinks a row a little (--fit) when it's still wider than the
+   hexagon at its height. */
+.hex-stats .stat-value, .hex-stats .stat-label { white-space: nowrap; }
+.hex-stats .stat-unit { font-size: 0.72em; font-weight: 700; letter-spacing: 0; }
+.hex-stats[style*="--fit"] { transform: scale(var(--fit)); }
 /* System-monitor hexes: tinted to read as "part of, but distinct from" the
    service tiles, with an emoji glyph instead of a service logo. */
 .hex-cell.hex-system .hex-face { background: linear-gradient(160deg, var(--accent-soft), #ffffff); }
@@ -431,8 +439,15 @@ html[data-theme="dark"] .hex-disk-fill {
   .hex-name { font-size: 13px; }
   .hex-cell .stat-value { font-size: 19px; }
   .hex-cell .stat-label { font-size: 10px; }
-  .hex-stats { gap: 12px; }
+  .hex-stats { gap: 8px; }
   .hex-stats .stat-value { font-size: 14px; }
+  /* Overview: tighter lines, and the status dot above the content instead of
+     on a line of its own, so the stats row sits in the full-width middle of
+     the hexagon. */
+  .hex-stats .stat-value { line-height: 1.15; }
+  .hex-stats .stat-label { line-height: 1.2; letter-spacing: 0.02em; }
+  #services-hive .hex-inner { position: relative; }
+  #services-hive .hex-inner > .hex-dot { position: absolute; top: -14px; left: 50%; margin-left: -4.5px; }
 }
 @media (max-width: 420px) {
   .hex-cell { --hex-w: 150px; --hex-h: 170px; margin: 5px; }
@@ -1557,6 +1572,9 @@ html[data-black] .hex-cell.hex-system .hex-face { background: linear-gradient(16
 
 /* Saved-data revalidation pill (bottom center, above the mobile bottom bar). */
 .cache-pill { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); z-index: 70;
+  /* As wide as its text: left: 50% alone capped it at half the screen, so
+     "Showing saved data · updating…" broke onto two lines on phones. */
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
   background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
   opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }

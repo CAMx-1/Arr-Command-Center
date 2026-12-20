@@ -118,6 +118,7 @@ export async function renderHome(root, ctx) {
   openRecapFromLink(ctx);
 
   layoutHoneycomb(honeycomb, tileEls);
+  fitHexStatsIn(honeycomb);
   for (const svc of shown) hydrateCardStats(svc, workspaceCtx);
   hydrateOperations(workspaceCtx);
   hydrateUpcoming(widgetCtx('upcoming'));
@@ -968,11 +969,11 @@ function updateSystemHexes(sys) {
     if (d.error) { if (dot) dot.className = 'hex-dot down'; return; }
     if (dot) dot.className = `hex-dot ${usageDot(d.percent)}`;
     if (vals[0]) vals[0].textContent = `${d.percent}%`;
-    if (vals[1]) vals[1].textContent = fmtBytes(d.free);
+    setStatValue(vals[1], fmtBytes(d.free));
   });
   if (sys.net) {
     const el = document.getElementById('sys-hex-net');
-    if (el) { const vals = el.querySelectorAll('.stat-value'); if (vals[0]) vals[0].textContent = netRate(sys.net.rxSec); if (vals[1]) vals[1].textContent = netRate(sys.net.txSec); }
+    if (el) { const vals = el.querySelectorAll('.stat-value'); setStatValue(vals[0], netRate(sys.net.rxSec)); setStatValue(vals[1], netRate(sys.net.txSec)); }
   }
 }
 
@@ -1021,8 +1022,51 @@ function hexCell(svc, st, ctx) {
   return attachLongPress(cell, () => openServiceQuickActions(svc));
 }
 
+// "29.0 Mbps" → 29.0 with a smaller "Mbps", so rates and sizes fit the tile.
+const UNIT_VALUE = /^([-+]?[\d.,]+) ([A-Za-z][A-Za-z/]*)$/;
+function statValueParts(value) {
+  const m = typeof value === 'string' && UNIT_VALUE.exec(value.trim());
+  return m ? [m[1], ' ', h('span', { class: 'stat-unit' }, m[2])] : [value];
+}
 function stat(value, label) {
-  return h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, value), h('span', { class: 'stat-label' }, label));
+  return h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, ...statValueParts(value)), h('span', { class: 'stat-label' }, label));
+}
+function setStatValue(el, value) { if (el) mount(el, ...statValueParts(value)); }
+
+// The hexagon is full width only in its middle half and narrows to its points,
+// so a stats row there has less room. A row still wider than the hexagon at its
+// height is scaled down a little (--fit) instead of being cut off by the sides.
+function fitHexStats(row) {
+  const face = row && row.isConnected ? row.closest('.hex-face') : null;
+  if (!face) return;
+  row.style.removeProperty('--fit');
+  const f = face.getBoundingClientRect(); const r = row.getBoundingClientRect();
+  if (!f.width || !r.width) return;
+  const widthAt = (fromPoint) => f.width * Math.min(1, Math.max(0, fromPoint / (f.height / 4)));
+  const room = Math.min(widthAt(r.top - f.top), widthAt(f.bottom - r.bottom)) - 8;
+  if (room > 0 && r.width > room) row.style.setProperty('--fit', Math.max(0.8, room / r.width).toFixed(3));
+}
+// Re-fit a tile's row when anything in the tile changes (its stats arrive or
+// update, a logo falls back to its emoji), and every row when the honeycomb
+// changes size. Leaving the Overview also changes its size (to nothing), which
+// stops both observers, as layoutHoneycomb does.
+function fitHexStatsIn(hiveEl) {
+  const dirty = new Set(); let frame = 0;
+  const all = () => { for (const row of hiveEl.querySelectorAll('.hex-stats')) dirty.add(row); queue(null); };
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(all) : null;
+  const stop = () => { mo.disconnect(); if (ro) ro.disconnect(); else window.removeEventListener('resize', all); };
+  const flush = () => { frame = 0; if (!hiveEl.isConnected) { stop(); return; } for (const row of dirty) fitHexStats(row); dirty.clear(); };
+  const queue = (row) => { if (row) dirty.add(row); if (!frame) frame = requestAnimationFrame(flush); };
+  const mo = new MutationObserver((list) => {
+    for (const m of list) {
+      const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const inner = el && el.closest('.hex-inner');
+      if (inner) queue(inner.querySelector('.hex-stats'));
+    }
+  });
+  mo.observe(hiveEl, { childList: true, subtree: true, characterData: true });
+  if (ro) ro.observe(hiveEl); else window.addEventListener('resize', all);
+  all();
 }
 
 async function hydrateCardStats(svc, ctx) {
