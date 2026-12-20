@@ -1744,6 +1744,9 @@ input[type="checkbox"][role="switch"]:disabled, .pw-toggle input[type="checkbox"
 @media (max-width: 720px) {
   .sx-search, .sx-tab, .sx-n, .sx-head, .sx-badge, .sx-chev, .sx-body { clip-path: none; }
   .sx-search { border-radius: 14px; padding: 11px 14px; }
+  /* 16px: iOS zooms the whole page when a field with smaller text gets focus,
+     and the page then scrolls both ways until you pinch it back. */
+  .sx-search-input { font-size: 16px; }
   .sx-tabwrap::after { content: ''; position: absolute; right: 0; top: 0; bottom: 12px; width: 36px; background: linear-gradient(90deg, transparent, var(--bg)); pointer-events: none; }
   .sx-tab { border-radius: 999px; padding: 9px 16px; font-size: 13px; }
   .sx-n, .sx-badge { border-radius: 999px; padding: 2px 8px; }
@@ -1755,7 +1758,10 @@ input[type="checkbox"][role="switch"]:disabled, .pw-toggle input[type="checkbox"
   .sx-body { margin: 0; border-radius: 0 0 16px 16px; padding: 14px 16px 18px; border-top: 1px solid var(--border); }
   /* Rounded buttons inside phone settings, to match the boxes. */
   #view[data-route="settings"] .sx-body .btn { clip-path: none; border-radius: 10px; }
-  #view[data-route="settings"] .sx-body .grid > .card { padding: 14px; }
+  /* min-width: 0 lets a card be narrower than its content's natural width
+     (a grid item can't by default): at 320px the Services cards made the
+     page wider than the screen. Long names and versions end in "…" instead. */
+  #view[data-route="settings"] .sx-body .grid > .card { padding: 14px; min-width: 0; }
 }
 /* Service cards in Settings → Services: icon, name/version and status on one line. */
 .svc-card-drag .svc-head { display: flex; align-items: center; gap: 12px; }

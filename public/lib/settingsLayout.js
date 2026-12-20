@@ -7,6 +7,7 @@
 // (hidden while closed), so code that fills them in by id keeps working.
 import { h, mount, debounce } from './ui.js';
 import { expand, collapse, setOpenInstant, staggerIn, holdInPlace, reducedMotion, EASE_IN_OUT } from './motion.js';
+import { dismissKeyboardOnEnter, dismissNativeKeyboard } from './nativeApp.js';
 
 export const SETTINGS_TABS = [
   ['you', 'You'], ['notifications', 'Notifications'], ['services', 'Services'],
@@ -17,6 +18,8 @@ const CHEVRON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" str
 const SEARCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
 const textOf = (v) => (v == null ? '' : typeof v === 'string' ? v : v.textContent || '');
+// Fields that take typing (or, for a select, its own picker in the keyboard's place).
+const TEXT_FIELD = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=range]):not([type=file]):not([type=color]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 // Pure: which tabs to show, and where to land.
 export function visibleTabs(sections) {
@@ -154,10 +157,25 @@ export function settingsLayout(sections, { params = {}, setParams = () => {} } =
     }
   }
 
-  const search = h('input', { class: 'sx-search-input', type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', autocomplete: 'off' });
+  const search = h('input', { class: 'sx-search-input', type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', autocomplete: 'off', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const applySearch = () => { query = search.value; if (query) { const hits = matchSections(sections, query); if (hits && hits.length === 1) open = hits[0].id; } paint({ animate: false }); staggerIn(visibleItems(), { dy: 4, step: 18, duration: 200 }); };
   search.addEventListener('input', debounce(applySearch, 150));
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; applySearch(); } });
+  // On a phone the keyboard covers most of what the search found, and the
+  // iPhone app has no Done button above it. The rows filter as you type, so
+  // Search/Return closes it, and so do a tap on anything but a text field
+  // (a row, a tab, the empty space below) and a scroll. Tapping another field
+  // moves the keyboard there as usual.
+  dismissKeyboardOnEnter(search);
+  const keepsKeyboard = (t) => !!(t && t.closest && t.closest(`.sx-search, ${TEXT_FIELD}`));
+  const closeKeyboard = (e) => {
+    if (!search.isConnected) { unwatch(); return; }
+    if (document.activeElement === search && !keepsKeyboard(e.target)) void dismissNativeKeyboard(search);
+  };
+  const watch = () => { document.addEventListener('pointerdown', closeKeyboard, true); document.addEventListener('touchmove', closeKeyboard, { capture: true, passive: true }); };
+  const unwatch = () => { document.removeEventListener('pointerdown', closeKeyboard, true); document.removeEventListener('touchmove', closeKeyboard, true); };
+  search.addEventListener('focus', watch);
+  search.addEventListener('blur', unwatch);
 
   const el = h('div', { class: 'sx-settings' },
     h('label', { class: 'sx-search' }, h('span', { class: 'sx-search-ic', html: SEARCH }), search),
