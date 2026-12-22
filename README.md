@@ -1185,21 +1185,26 @@ any change for guests). The server still enforces every rule.
   browser with monitor toggles. Chaptarr and Readarr have an author page with every book by
   series, a choice of edition (for audiobooks, the narrator), Add book for a single book, and
   Folders and Logs tabs for admins (see [Chaptarr and other Readarr-compatible apps](#chaptarr-and-other-readarr-compatible-apps)).
-- **Wanted** tab — Missing + Cutoff unmet, with per-item search.
-- **History** tab (Sonarr, Radarr) — All, Grabbed, Imported, Failed or Files changed, kept in
+- **Wanted** tab — Missing + Cutoff unmet, with per-item search and **Search all**. Bindery's
+  API has no cutoff list, so its Wanted shows the missing books (newest first, with how many
+  there are); its Search all asks first for more than ten books and hands them to Bindery's
+  bulk search, which works through them a few at a time.
+- **History** tab (Sonarr, Radarr, Lidarr, Bindery) — All, Grabbed, Imported, Failed or Files changed, kept in
   the address; **Show more** pages back. Open an event for its details: release, quality,
   languages, custom formats and score, indexer, release group, download client, size, age, how it
   was found, the reason a download failed or was ignored, and the paths. **Mark as failed**
   (admins) blocklists a grabbed release and has the app search for another; files already in
-  the library stay.
-- **Logs** tab (Sonarr, Radarr, Prowlarr; admins) — the apps' log files with each warning and
+  the library stay. Bindery's history shows each event's book, author and detail; it has no
+  event details or Mark as failed here.
+- **Logs** tab (Sonarr, Radarr, Lidarr, Prowlarr; admins) — the apps' log files with each warning and
   error grouped and counted, as for the book apps, with hints (a folder the app can't see opens
   Setup doctor).
 - **System** tab — health checks, disk space, **scheduled tasks** (how often each runs, when
   it last ran and how long it took, when it runs next, and **Run now** for admins), **updates**
   (admins: whether a newer version is out and what changed in each; Docker installs update by
   pulling the image), quality profiles, tags (view/create/delete),
-  blocklist (view/remove), and commands. Sonarr and Radarr also get a Settings section
+  blocklist (view/remove), and commands. Lidarr's System tab has the maintenance commands,
+  health, disk space, version and updates, scheduled tasks and the blocklist. Sonarr and Radarr also get a Settings section
   (naming, media management, quality sizes, copying profiles, any setting as JSON) and the
   Release tester; see Configure under Features.
 - **Bulk operations** — multi-select across the library for bulk monitor, search, delete,

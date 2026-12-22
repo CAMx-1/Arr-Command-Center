@@ -1,9 +1,10 @@
-// Sonarr and Radarr History tab: events filtered by kind (kept in the
-// address as &events=), paged back with Show more, each event's details (the
-// indexer, release group, download client, reason, paths…), and Mark as
+// Sonarr, Radarr and Lidarr History tab: events filtered by kind (kept in
+// the address as &events=), paged back with Show more, each event's details
+// (the indexer, release group, download client, reason, paths…), and Mark as
 // failed for a grab, which has the app blocklist the release and search
 // again. Event numbers are the apps' own (EpisodeHistoryEventType,
-// MovieHistoryEventType); the history endpoint takes several at once.
+// MovieHistoryEventType, Lidarr's EntityHistoryEventType); the history
+// endpoint takes several at once.
 import { h, mount, skeletonList, empty, toast, fmtBytes, timeEl, arrEventInfo, openModal, closeModal, confirmModal, copyable } from './ui.js';
 import { roleAllows } from './roleUi.js';
 
@@ -22,12 +23,23 @@ export const HISTORY_FILTERS = {
     { id: 'failed', label: 'Failed', types: [4, 9] },
     { id: 'files', label: 'Files changed', types: [6, 8] },
   ],
+  // Lidarr: artist folder, track file and download imported; failed, an
+  // album only partly imported, ignored; track deleted, renamed, retagged.
+  music: [
+    { id: 'all', label: 'All', types: [] },
+    { id: 'grabbed', label: 'Grabbed', types: [1] },
+    { id: 'imported', label: 'Imported', types: [2, 3, 8] },
+    { id: 'failed', label: 'Failed', types: [4, 7, 10] },
+    { id: 'files', label: 'Files changed', types: [5, 6, 9] },
+  ],
 };
+const INCLUDE = { series: '&includeSeries=true&includeEpisode=true', movie: '&includeMovie=true', music: '&includeArtist=true&includeAlbum=true' };
 const PAGE = 40;
 
 export function historyUrl(kind, page, filterId) {
-  const f = (HISTORY_FILTERS[kind] || HISTORY_FILTERS.movie).find((x) => x.id === filterId) || HISTORY_FILTERS[kind][0];
-  const include = kind === 'series' ? '&includeSeries=true&includeEpisode=true' : '&includeMovie=true';
+  const filters = HISTORY_FILTERS[kind] || HISTORY_FILTERS.movie;
+  const f = filters.find((x) => x.id === filterId) || filters[0];
+  const include = INCLUDE[kind] || INCLUDE.movie;
   return `history?page=${page}&pageSize=${PAGE}&sortKey=date&sortDirection=descending${include}${f.types.map((t) => `&eventType=${t}`).join('')}`;
 }
 
@@ -37,6 +49,7 @@ export function eventTitle(r) {
     const ep = r.episode ? ` · S${pad2(r.episode.seasonNumber)}E${pad2(r.episode.episodeNumber)}` : '';
     return `${(r.series && r.series.title) || r.sourceTitle || 'Unknown'}${ep}`;
   }
+  if (r.artist || r.album) return [r.artist && r.artist.artistName, r.album && r.album.title].filter(Boolean).join(' — ') || r.sourceTitle || 'Unknown';
   return (r.movie && `${r.movie.title}${r.movie.year ? ` (${r.movie.year})` : ''}`) || r.sourceTitle || 'Unknown';
 }
 
@@ -126,7 +139,7 @@ function historyRow(r, open) {
   const info = arrEventInfo(r.eventType);
   const detail = eventDetail(r);
   const q = r.quality && r.quality.quality && r.quality.quality.name;
-  const bad = r.eventType === 'downloadFailed' || r.eventType === 'downloadIgnored';
+  const bad = r.eventType === 'downloadFailed' || r.eventType === 'downloadIgnored' || r.eventType === 'albumImportIncomplete';
   const go = () => open(r);
   return h('div', { class: 'row clickable hist-row', role: 'button', tabindex: '0', title: 'Details', onclick: go, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } } },
     h('div', { class: 'poster', style: { width: '40px', height: '40px', fontSize: '16px' } }, ''),
@@ -136,16 +149,16 @@ function historyRow(r, open) {
         h('span', { class: `pill ${info.cls}` }, info.label),
         q ? h('span', {}, q) : null,
         r.date ? timeEl(r.date) : null),
-      (r.series || r.movie) && r.sourceTitle ? h('div', { class: 'row-sub' }, r.sourceTitle) : null,
+      (r.series || r.movie || r.artist || r.album) && r.sourceTitle ? h('div', { class: 'row-sub' }, r.sourceTitle) : null,
       detail ? h('div', { class: `history-detail ${bad ? 'bad' : ''}` }, detail) : null));
 }
 
-/** The History tab. `kind` is 'series' (Sonarr, Whisparr) or 'movie' (Radarr). */
+/** The History tab. `kind` is 'series' (Sonarr, Whisparr), 'movie' (Radarr) or 'music' (Lidarr). */
 export async function tabArrHistory(root, arr, ctx, kind) {
   const filters = HISTORY_FILTERS[kind] || HISTORY_FILTERS.movie;
   let filter = filters.some((f) => f.id === ctx.params.events) ? ctx.params.events : 'all';
   const wrap = h('div', {});
-  const app = (ctx.service && ctx.service.label) || (kind === 'series' ? 'Sonarr' : 'Radarr');
+  const app = (ctx.service && ctx.service.label) || ({ series: 'Sonarr', music: 'Lidarr' }[kind] || 'Radarr');
   const seg = (f) => h('button', { class: `view-seg ${filter === f.id ? 'active' : ''}`, type: 'button', 'aria-pressed': String(filter === f.id), onclick: (e) => {
     if (filter === f.id) return;
     filter = f.id;

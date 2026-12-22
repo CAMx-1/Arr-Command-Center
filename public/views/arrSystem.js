@@ -2,6 +2,7 @@
 // system status, maintenance commands, and the missing/wanted list.
 import { openDiskForecast, forecastFor, forecastLine } from '../lib/diskForecastUI.js';
 import { h, mount, skeletonList, empty, toast, fmtBytes, pct, timeEl, openModal, closeModal, confirmModal } from '../lib/ui.js';
+import { bookDate } from '../lib/readarrLibrary.js';
 import { profileSummary, formatSpecSummary, tagUsage, profileRows, applyProfileEdits, applyFormatEdits, moveProfileItem, removeFormatSpec, duplicateFormatSpec } from '../lib/arrProfiles.js';
 import { roleAllows } from '../lib/roleUi.js';
 import { openTrashSync } from '../lib/trashUI.js';
@@ -90,48 +91,10 @@ export async function tabSystem(root, arr, ctx, kind) {
       ),
       roleAllows('admin') && !isLocalMode() ? arrSettingsSection(ctx, ctx.service, { reload }) : null,
       h('div', { class: 'section-title' }, 'Health'),
-      (health && health.length)
-        ? h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
-            h('div', { class: 'row-main' },
-              h('div', { class: 'row-title', style: { fontSize: '14px' } }, c.message || c.source),
-              h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-                h('span', { class: `pill ${HEALTH_CLS[c.type] || 'muted'}` }, c.type || 'notice'),
-                c.source ? h('span', { class: 'dim' }, c.source) : null,
-                c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'More info') : null,
-                isPathHealth(c) ? h('button', { class: 'btn sm primary', onclick: () => openPathFix(arr, ctx, kind) }, 'Fix paths') : null,
-              ),
-            ),
-          )))
-        : h('div', { class: 'dim', style: { marginBottom: '16px' } }, 'No health issues — all good.'),
-      h('div', { class: 'section-title', style: { marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px' } }, 'Disk space', h('span', { style: { flex: '1' } }),
-        h('button', { class: 'btn sm', title: 'When each disk is likely to fill, from daily readings', onclick: () => openDiskForecast(ctx) }, 'Forecast')),
-      h('div', { class: 'list' }, ...(disks || []).map((d) => {
-        const used = (d.totalSpace || 0) - (d.freeSpace || 0);
-        const p = d.totalSpace ? (used / d.totalSpace) * 100 : 0;
-        // The forecast line, for disks that hold this app's root folders.
-        const fc = h('div', { class: 'dim', style: { fontSize: '12px', marginTop: '4px' } });
-        forecastFor(ctx.service.key, d.path).then((f) => { if (f) mount(fc, forecastLine(f)); else fc.remove(); });
-        return h('div', { class: 'row' },
-          h('div', { class: 'row-main' },
-            h('div', { class: 'row-title', style: { fontSize: '14px' } }, d.path || d.label || 'Disk'),
-            h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-              h('span', {}, `${fmtBytes(d.freeSpace)} free of ${fmtBytes(d.totalSpace)}`),
-              h('span', { class: `pill ${p > 90 ? 'down' : p > 75 ? 'warn' : 'ok'}` }, `${Math.round(p)}% used`),
-            ),
-            h('div', { class: 'progress' }, h('span', { style: { width: pct(p) } })),
-            fc,
-          ),
-        );
-      })),
+      healthList(health, { fix: () => openPathFix(arr, ctx, kind) }),
+      ...diskSection(disks, ctx),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'System'),
-      h('div', { class: 'card' },
-        infoRow('Version', status.version || '—'),
-        infoRow('App', status.appName || (kind === 'series' ? 'Sonarr' : 'Radarr')),
-        infoRow('OS', status.osName ? `${status.osName} ${status.osVersion || ''}`.trim() : '—'),
-        infoRow('Runtime', status.runtimeVersion ? `${status.runtimeName || ''} ${status.runtimeVersion}`.trim() : '—'),
-        infoRow('Docker', status.isDocker ? 'Yes' : 'No'),
-        roleAllows('admin') ? infoRow('Updates', updateLine(arr, { app: ctx.service.label, version: status.version })) : null,
-      ),
+      statusCard(arr, ctx, status, kind === 'series' ? 'Sonarr' : 'Radarr'),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Scheduled tasks'),
       tasksSection(arr, { app: ctx.service.label }),
       h('div', { class: 'section-title', style: { marginTop: '16px' } }, 'Blocklist'),
@@ -209,6 +172,60 @@ function editFormat(original, arr, reload) {
 
 function infoRow(label, value) {
   return h('div', { class: 'setting-row' }, h('span', { class: 'dim' }, label), h('span', { class: 'right' }, value));
+}
+
+/** A System tab's Health list. `fix` (optional) opens Fix paths for a path problem. */
+export function healthList(health, { fix } = {}) {
+  if (!(health && health.length)) return h('div', { class: 'dim', style: { marginBottom: '16px' } }, 'No health issues — all good.');
+  return h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
+    h('div', { class: 'row-main' },
+      h('div', { class: 'row-title', style: { fontSize: '14px' } }, c.message || c.source),
+      h('div', { class: 'meta-line', style: { marginTop: '4px' } },
+        h('span', { class: `pill ${HEALTH_CLS[c.type] || 'muted'}` }, c.type || 'notice'),
+        c.source ? h('span', { class: 'dim' }, c.source) : null,
+        c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'More info') : null,
+        fix && isPathHealth(c) ? h('button', { class: 'btn sm primary', onclick: fix }, 'Fix paths') : null,
+      ),
+    ),
+  )));
+}
+
+/** A System tab's Disk space heading (with Forecast) and each disk, with its forecast line. */
+export function diskSection(disks, ctx) {
+  return [
+    h('div', { class: 'section-title', style: { marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px' } }, 'Disk space', h('span', { style: { flex: '1' } }),
+      h('button', { class: 'btn sm', title: 'When each disk is likely to fill, from daily readings', onclick: () => openDiskForecast(ctx) }, 'Forecast')),
+    h('div', { class: 'list' }, ...(disks || []).map((d) => {
+      const used = (d.totalSpace || 0) - (d.freeSpace || 0);
+      const p = d.totalSpace ? (used / d.totalSpace) * 100 : 0;
+      // The forecast line, for disks that hold this app's root folders.
+      const fc = h('div', { class: 'dim', style: { fontSize: '12px', marginTop: '4px' } });
+      forecastFor(ctx.service.key, d.path).then((f) => { if (f) mount(fc, forecastLine(f)); else fc.remove(); });
+      return h('div', { class: 'row' },
+        h('div', { class: 'row-main' },
+          h('div', { class: 'row-title', style: { fontSize: '14px' } }, d.path || d.label || 'Disk'),
+          h('div', { class: 'meta-line', style: { marginTop: '4px' } },
+            h('span', {}, `${fmtBytes(d.freeSpace)} free of ${fmtBytes(d.totalSpace)}`),
+            h('span', { class: `pill ${p > 90 ? 'down' : p > 75 ? 'warn' : 'ok'}` }, `${Math.round(p)}% used`),
+          ),
+          h('div', { class: 'progress' }, h('span', { style: { width: pct(p) } })),
+          fc,
+        ),
+      );
+    })),
+  ];
+}
+
+/** A System tab's status card: version, OS, runtime, Docker and (admins) updates. */
+export function statusCard(arr, ctx, status, appName) {
+  return h('div', { class: 'card' },
+    infoRow('Version', status.version || '—'),
+    infoRow('App', status.appName || appName),
+    infoRow('OS', status.osName ? `${status.osName} ${status.osVersion || ''}`.trim() : '—'),
+    infoRow('Runtime', status.runtimeVersion ? `${status.runtimeName || ''} ${status.runtimeVersion}`.trim() : '—'),
+    infoRow('Docker', status.isDocker ? 'Yes' : 'No'),
+    roleAllows('admin') ? infoRow('Updates', updateLine(arr, { app: ctx.service.label, version: status.version })) : null,
+  );
 }
 
 // Blocklist: newest first, 20 at a time with "Load more", per-item remove
@@ -452,18 +469,24 @@ function tagsSection(tags, arr, reload, kind) {
   );
 }
 
+// What the Wanted tab reads and runs for each kind of app.
+const WANTED = {
+  series: { include: 'includeSeries=true', missing: 'MissingEpisodeSearch', cutoff: 'CutoffUnmetEpisodeSearch' },
+  movie: { include: 'includeMovie=true', missing: 'MissingMoviesSearch', cutoff: 'CutoffUnmetMoviesSearch' },
+  music: { include: 'includeArtist=true', missing: 'MissingAlbumSearch', cutoff: 'CutoffUnmetAlbumSearch' },
+};
+
+/** The Wanted tab. `kind` is 'series' (Sonarr, Whisparr), 'movie' (Radarr) or 'music' (Lidarr). */
 export async function tabWanted(root, arr, ctx, kind, mode = 'missing') {
   mount(root, skeletonList());
   try {
-    const inc = kind === 'series' ? 'includeSeries=true' : 'includeMovie=true';
+    const w = WANTED[kind] || WANTED.movie;
     const endpoint = mode === 'cutoff' ? 'wanted/cutoff' : 'wanted/missing';
-    const data = await arr.get(`${endpoint}?page=1&pageSize=50&sortDirection=descending&${inc}`);
+    const data = await arr.get(`${endpoint}?page=1&pageSize=50&sortDirection=descending&${w.include}`);
     const records = (data && data.records) || [];
     const seg = (m, label) => h('button', { class: `view-seg ${mode === m ? 'active' : ''}`, onclick: () => { if (mode !== m) tabWanted(root, arr, ctx, kind, m); } }, label);
     const toggle = h('div', { class: 'view-toggle wanted-toggle', role: 'group', 'aria-label': 'Wanted list' }, seg('missing', 'Missing'), seg('cutoff', 'Cutoff unmet'));
-    const cmd = kind === 'series'
-      ? (mode === 'cutoff' ? 'CutoffUnmetEpisodeSearch' : 'MissingEpisodeSearch')
-      : (mode === 'cutoff' ? 'CutoffUnmetMoviesSearch' : 'MissingMoviesSearch');
+    const cmd = mode === 'cutoff' ? w.cutoff : w.missing;
     const searchAll = h('button', { class: 'btn sm primary', title: 'Search all ' + (mode === 'cutoff' ? 'cutoff-unmet' : 'missing') + ' items', onclick: async () => {
       try { await arr.post('command', { name: cmd }); toast(`Searching all ${mode === 'cutoff' ? 'cutoff-unmet' : 'missing'} items…`, 'success'); }
       catch (e) { toast(e.message, 'error'); }
@@ -477,6 +500,7 @@ export async function tabWanted(root, arr, ctx, kind, mode = 'missing') {
 }
 
 function wantedRow(r, arr, kind) {
+  if (kind === 'music') return wantedAlbumRow(r, arr);
   const isSeries = kind === 'series';
   const title = isSeries
     ? `${(r.series && r.series.title) || 'Unknown'} · S${String(r.seasonNumber ?? 0).padStart(2, '0')}E${String(r.episodeNumber ?? 0).padStart(2, '0')}`
@@ -494,6 +518,25 @@ function wantedRow(r, arr, kind) {
       h('div', { class: 'meta-line', style: { marginTop: '4px' } },
         isSeries && r.title ? h('span', { class: 'dim' }, r.title) : null,
         (isSeries ? r.airDateUtc : (r.inCinemas || r.digitalRelease)) ? timeEl(isSeries ? r.airDateUtc : (r.digitalRelease || r.inCinemas)) : null,
+      ),
+    ),
+    h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', onclick: search }, 'Search')),
+  );
+}
+
+// Lidarr: one album, with its artist and release date, and Search.
+function wantedAlbumRow(r, arr) {
+  const search = async () => {
+    try { await arr.post('command', { name: 'AlbumSearch', albumIds: [r.id] }); toast('Searching…', 'success'); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  const artist = r.artist && r.artist.artistName;
+  return h('div', { class: 'row' },
+    h('div', { class: 'row-main' },
+      h('div', { class: 'row-title', style: { fontSize: '14px' } }, artist ? `${artist} — ${r.title || 'Unknown'}` : (r.title || 'Unknown')),
+      h('div', { class: 'meta-line', style: { marginTop: '4px' } },
+        r.albumType ? h('span', { class: 'dim' }, r.albumType) : null,
+        r.releaseDate ? h('span', { class: 'dim' }, `Released ${bookDate(r.releaseDate)}`) : null,
       ),
     ),
     h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', onclick: search }, 'Search')),

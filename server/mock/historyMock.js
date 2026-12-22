@@ -1,4 +1,4 @@
-// Demo History for Sonarr and Radarr: grabs, failures, ignored downloads,
+// Demo History for Sonarr, Radarr and Lidarr: grabs, failures, ignored downloads,
 // deleted and renamed files beside the demo imports, with the data fields
 // the apps send, paged and filtered by eventType (one or several numbers) as
 // the History tab reads them, and Mark as failed.
@@ -10,6 +10,8 @@
 export const HISTORY_EVENTS = {
   series: { 1: 'grabbed', 2: 'seriesFolderImported', 3: 'downloadFolderImported', 4: 'downloadFailed', 5: 'episodeFileDeleted', 6: 'episodeFileRenamed', 7: 'downloadIgnored' },
   movie: { 1: 'grabbed', 3: 'downloadFolderImported', 4: 'downloadFailed', 6: 'movieFileDeleted', 7: 'movieFolderImported', 8: 'movieFileRenamed', 9: 'downloadIgnored' },
+  // Lidarr's EntityHistoryEventType.
+  music: { 1: 'grabbed', 2: 'artistFolderImported', 3: 'trackFileImported', 4: 'downloadFailed', 5: 'trackFileDeleted', 6: 'trackFileRenamed', 7: 'albumImportIncomplete', 8: 'downloadImported', 9: 'trackFileRetagged', 10: 'downloadIgnored' },
 };
 
 const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toISOString();
@@ -74,21 +76,63 @@ function movieEvents() {
   return out;
 }
 
+// Lidarr: each album grabbed, then imported once per download and once per
+// track (as Lidarr records them), plus a failure, an album only partly
+// imported, an ignored download and track files deleted, renamed and retagged.
+function musicEvents() {
+  const albums = [
+    { artistId: 1, artistName: 'Radiohead', albumId: 11, title: 'In Rainbows', year: 2007, tracks: ['15 Step', 'Bodysnatchers', 'Nude'], group: 'LiT', usenet: true },
+    { artistId: 1, artistName: 'Radiohead', albumId: 12, title: 'OK Computer', year: 1997, tracks: ['Airbag', 'Paranoid Android'], group: 'D2H', usenet: false },
+    { artistId: 3, artistName: 'Miles Davis', albumId: 31, title: 'Kind of Blue', year: 1959, tracks: ['So What', 'Freddie Freeloader'], group: 'JAZZ', usenet: true },
+  ];
+  const flac = quality('FLAC', 0, 'unknown');
+  const ref = (a) => ({ artistId: a.artistId, albumId: a.albumId, artist: { id: a.artistId, artistName: a.artistName }, album: { id: a.albumId, title: a.title, releaseDate: `${a.year}-01-01T00:00:00Z` } });
+  const out = []; let id = 7000; let h = 2;
+  for (const a of albums) {
+    const release = `${a.artistName.replace(/\W+/g, '.')}-${a.title.replace(/\W+/g, '.')}-${a.year}-FLAC-${a.group}`;
+    const downloadId = `${a.usenet ? 'SABnzbd_nzo_' : ''}${(a.albumId * 104723).toString(16)}`;
+    const client = a.usenet ? 'SABnzbd' : 'qBittorrent';
+    out.push({ id: id++, eventType: 'grabbed', date: hoursAgo(h += 6), sourceTitle: release, downloadId, ...ref(a), quality: flac,
+      data: { indexer: a.usenet ? 'NZBgeek' : 'RED', releaseGroup: a.group, size: String(4.2e8 + a.albumId * 1e6), age: '3', ageHours: '75', downloadClient: client, downloadClientName: client, protocol: a.usenet ? '1' : '2', releaseSource: 'Rss' } });
+    const done = h - 1;
+    out.push({ id: id++, eventType: 'downloadImported', date: hoursAgo(done), sourceTitle: release, downloadId, ...ref(a), quality: flac, data: { downloadClient: client, downloadClientName: client } });
+    a.tracks.forEach((t, i) => out.push({ id: id++, eventType: 'trackFileImported', date: hoursAgo(done - (i + 1) / 600), sourceTitle: release, downloadId, ...ref(a), quality: flac,
+      data: { droppedPath: `/downloads/complete/music/${release}/${String(i + 1).padStart(2, '0')} ${t}.flac`, importedPath: `/music/${a.artistName}/${a.title} (${a.year})/${String(i + 1).padStart(2, '0')} - ${t}.flac`, downloadClient: client, downloadClientName: client } }));
+  }
+  const homework = { artistId: 2, artistName: 'Daft Punk', albumId: 21, title: 'Homework', year: 1997 };
+  out.push({ id: id++, eventType: 'downloadFailed', date: hoursAgo(28), sourceTitle: 'Daft.Punk-Homework-1997-FLAC-FAIL', downloadId: 'SABnzbd_nzo_homeworkfail', ...ref(homework), quality: flac,
+    data: { message: 'Aborted, cannot be completed - https://sabnzbd.org/not-complete', downloadClient: 'SABnzbd', downloadClientName: 'SABnzbd', indexer: 'NZBgeek', releaseGroup: 'FAIL' } });
+  const ram = { artistId: 2, artistName: 'Daft Punk', albumId: 22, title: 'Random Access Memories', year: 2013 };
+  out.push({ id: id++, eventType: 'albumImportIncomplete', date: hoursAgo(33), sourceTitle: 'Daft.Punk-Random.Access.Memories-2013-WEB-FLAC', downloadId: 'ram2013incomplete', ...ref(ram), quality: flac,
+    data: { message: '2 of 13 tracks couldn’t be matched to the album', downloadClient: 'qBittorrent', downloadClientName: 'qBittorrent' } });
+  out.push({ id: id++, eventType: 'downloadIgnored', date: hoursAgo(41), sourceTitle: 'Daft.Punk-Discovery-2001-MP3-SAMPLE', downloadId: 'discoveryignored', ...ref({ ...ram, albumId: 23, title: 'Discovery', year: 2001 }), quality: quality('MP3-320', 0, 'unknown'),
+    data: { message: 'Manually ignored', downloadClient: 'qBittorrent', downloadClientName: 'qBittorrent' } });
+  const kob = albums[2];
+  out.push({ id: id++, eventType: 'trackFileDeleted', date: hoursAgo(60), sourceTitle: 'Miles Davis - Kind of Blue - 01 - So What.mp3', ...ref(kob), quality: quality('MP3-320', 0, 'unknown'), data: { reason: 'Upgrade' } });
+  out.push({ id: id++, eventType: 'trackFileRenamed', date: hoursAgo(80), sourceTitle: '01 - Airbag.flac', ...ref(albums[1]), quality: flac,
+    data: { sourcePath: '/music/Radiohead/OK Computer (1997)/airbag.flac', path: '/music/Radiohead/OK Computer (1997)/01 - Airbag.flac' } });
+  out.push({ id: id++, eventType: 'trackFileRetagged', date: hoursAgo(81), sourceTitle: '02 - Paranoid Android.flac', ...ref(albums[1]), quality: flac, data: {} });
+  return out;
+}
+
 /**
- * Mounts GET /api/v3/history and POST /api/v3/history/failed/:id.
+ * Mounts GET <base>/history and POST <base>/history/failed/:id (base:
+ * '/api/v3' for Sonarr and Radarr, '/api/v1' for Lidarr).
  *   imports(cb): calls cb(rows) with the mock's import events.
  *   onFailed(record): what Mark as failed also does (e.g. blocklist it).
  */
-export function mountArrHistory(app, { kind, imports, onFailed = () => {} }) {
-  const extra = kind === 'series' ? seriesEvents() : movieEvents();
+export function mountArrHistory(app, { kind, imports, onFailed = () => {}, base = '/api/v3' }) {
+  const extra = ({ series: seriesEvents, movie: movieEvents, music: musicEvents })[kind]();
   const strip = (req) => (r) => {
     const o = { ...r };
     if (req.query.includeSeries !== 'true') delete o.series;
     if (req.query.includeEpisode !== 'true') delete o.episode;
     if (req.query.includeMovie !== 'true') delete o.movie;
+    if (req.query.includeArtist !== 'true') delete o.artist;
+    if (req.query.includeAlbum !== 'true') delete o.album;
     return o;
   };
-  app.get('/api/v3/history', (req, res) => imports((importRows) => {
+  app.get(`${base}/history`, (req, res) => imports((importRows) => {
     const types = [].concat(req.query.eventType ?? []).filter((x) => x !== '').map(Number).filter(Number.isFinite);
     const names = types.map((t) => HISTORY_EVENTS[kind][t]).filter(Boolean);
     let rows = [...importRows, ...extra];
@@ -97,7 +141,7 @@ export function mountArrHistory(app, { kind, imports, onFailed = () => {} }) {
     const size = Math.max(1, Number(req.query.pageSize) || 10); const page = Math.max(1, Number(req.query.page) || 1);
     res.json({ page, pageSize: size, sortKey: 'date', sortDirection: 'descending', totalRecords: rows.length, records: rows.slice((page - 1) * size, page * size) });
   }));
-  app.post('/api/v3/history/failed/:id', (req, res) => {
+  app.post(`${base}/history/failed/:id`, (req, res) => {
     const rec = extra.find((r) => r.id === Number(req.params.id));
     if (!rec) return res.status(404).json({ message: 'History item not found' });
     if (rec.eventType !== 'grabbed') return res.status(400).json({ message: 'Only grabbed items can be marked as failed' });

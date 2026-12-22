@@ -2362,14 +2362,39 @@ function makeLidarr(opts = {}) {
     { id: 401, artistId: 1, foreignAlbumId: 'x1', title: 'A Moon Shaped Pool (Reissue)', releaseDate: new Date(now + 2 * 86400000).toISOString(), monitored: true, artist: { artistName: 'Radiohead' } },
     { id: 402, artistId: 2, foreignAlbumId: 'x2', title: 'Discovery (Anniversary)', releaseDate: new Date(now + 5 * 86400000).toISOString(), monitored: true, artist: { artistName: 'Daft Punk' } },
   ]));
-  app.get('/api/v1/history', (req, res) => res.json({ page: 1, pageSize: 40, totalRecords: 2, records: [
-    { id: 1, eventType: 'trackFileImported', sourceTitle: 'Radiohead - In Rainbows [FLAC]', date: new Date(now - 3600000).toISOString(), artist: { artistName: 'Radiohead' } },
-    { id: 2, eventType: 'downloadFailed', sourceTitle: 'Daft Punk - Homework [FLAC]', date: new Date(now - 7200000).toISOString(), artist: { artistName: 'Daft Punk' } },
-  ] }));
-  app.get('/api/v1/wanted/missing', (req, res) => res.json({ page: 1, pageSize: 50, totalRecords: 1, records: [
-    { id: 501, title: 'The Bends', releaseDate: '1995-03-13', monitored: true, artist: { artistName: 'Radiohead' } },
-  ] }));
-  app.get('/api/v1/wanted/cutoff', (req, res) => res.json({ page: 1, pageSize: 50, totalRecords: 0, records: [] }));
+  // History (filtered by event type, paged, Mark as failed), scheduled tasks,
+  // updates and log files, as Sonarr's and Radarr's demos have.
+  let blocklist = [
+    { id: 1, artistId: 2, albumIds: [23], sourceTitle: 'Daft.Punk-Discovery-2001-MP3-FAKE', protocol: 'usenet', indexer: 'NZBgeek', date: new Date(now - 5 * 86400000).toISOString(), quality: { quality: { name: 'MP3-320' } }, message: 'Found potentially dangerous file with extension: .exe' },
+  ];
+  mountArrHistory(app, { kind: 'music', base: '/api/v1', imports: (cb) => cb([]), onFailed: (rec) => {
+    blocklist.unshift({ id: Math.max(0, ...blocklist.map((b) => b.id)) + 1, artistId: rec.artistId, albumIds: [rec.albumId], sourceTitle: rec.sourceTitle, protocol: rec.data.protocol === '2' ? 'torrent' : 'usenet', indexer: rec.data.indexer, date: new Date().toISOString(), quality: rec.quality, message: 'Manually marked as failed' });
+  } });
+  mountArrMaintenance(app, { base: '/api/v1', name: 'Lidarr', version: '2.6.4.4402' });
+  app.get('/api/v1/blocklist', (req, res) => {
+    const size = Math.max(1, Number(req.query.pageSize) || 20); const page = Math.max(1, Number(req.query.page) || 1);
+    res.json({ page, pageSize: size, totalRecords: blocklist.length, records: blocklist.slice((page - 1) * size, page * size) });
+  });
+  app.delete('/api/v1/blocklist/bulk', (req, res) => { const ids = new Set(((req.body || {}).ids || []).map(Number)); blocklist = blocklist.filter((b) => !ids.has(b.id)); res.json({}); });
+  app.delete('/api/v1/blocklist/:id', (req, res) => { blocklist = blocklist.filter((b) => b.id !== Number(req.params.id)); res.json({}); });
+  // Wanted: missing albums, and one below its quality profile's cutoff (an MP3 where FLAC is wanted).
+  const album = (id, artistId, artistName, title, releaseDate, albumType = 'Album') => ({ id, artistId, title, releaseDate, albumType, monitored: true, artist: { id: artistId, artistName } });
+  const wanted = {
+    missing: [
+      album(501, 1, 'Radiohead', 'The Bends', '1995-03-13T00:00:00Z'),
+      album(502, 1, 'Radiohead', 'Kid A', '2000-10-02T00:00:00Z'),
+      album(503, 2, 'Daft Punk', 'Homework', '1997-01-20T00:00:00Z'),
+      album(504, 2, 'Daft Punk', 'Alive 2007', '2007-11-19T00:00:00Z', 'Live'),
+    ],
+    cutoff: [album(505, 2, 'Daft Punk', 'Discovery', '2001-03-12T00:00:00Z')],
+  };
+  const wantedPage = (list) => (req, res) => {
+    const size = Math.max(1, Number(req.query.pageSize) || 10); const page = Math.max(1, Number(req.query.page) || 1);
+    const rows = [...list].sort((a, b) => String(b.releaseDate).localeCompare(String(a.releaseDate))).map((r) => { if (req.query.includeArtist === 'true') return r; const { artist: _a, ...rest } = r; return rest; });
+    res.json({ page, pageSize: size, sortKey: 'releaseDate', sortDirection: 'descending', totalRecords: rows.length, records: rows.slice((page - 1) * size, page * size) });
+  };
+  app.get('/api/v1/wanted/missing', wantedPage(wanted.missing));
+  app.get('/api/v1/wanted/cutoff', wantedPage(wanted.cutoff));
   app.post('/api/v1/command', (req, res) => res.status(201).json({ id: Math.floor(Math.random() * 1000), name: (req.body && req.body.name) || 'Command', status: 'queued' }));
   app.get('/api/v1/command/:id', (req, res) => res.json({ id: Number(req.params.id), status: 'completed', message: 'Completed' }));
   app.get('/api/v1/health', (req, res) => res.json([]));
@@ -3539,6 +3564,13 @@ function makeBindery() {
     { id: 21, title: 'The Stone Sky', authorId: 11, author: authors[0], monitored: true, status: 'imported', releaseDate: '2017-08-15', mediaType: 'ebook' },
     { id: 22, title: 'The Fifth Season', authorId: 11, author: authors[0], monitored: true, status: 'wanted', releaseDate: new Date(now + 5 * 86400000).toISOString(), mediaType: 'audiobook' },
   ];
+  // More wanted books, so Wanted has a backlog (Search all asks first over ten).
+  [['The Obelisk Gate', 11, '2016-08-16', 'audiobook'], ['The City We Became', 11, '2020-03-24', 'ebook'], ['The World We Make', 11, '2022-11-01', 'ebook'],
+    ['How Long ’til Black Future Month?', 11, '2018-11-27', 'audiobook'], ['All Systems Red', 12, '2017-05-02', 'audiobook'], ['Artificial Condition', 12, '2018-05-08', 'audiobook'],
+    ['Rogue Protocol', 12, '2018-08-07', 'audiobook'], ['Exit Strategy', 12, '2018-10-02', 'audiobook'], ['Fugitive Telemetry', 12, '2021-04-27', 'ebook'],
+    ['System Collapse', 12, '2023-11-14', 'ebook'], ['Witch King', 12, '2023-05-30', 'ebook'],
+  ].forEach(([title, authorId, releaseDate, mediaType], i) => books.push({ id: 23 + i, title, authorId, author: authors.find((a) => a.id === authorId), monitored: true, status: 'wanted', releaseDate, mediaType }));
+  const searched = [];
   let queue = [
     { id: 31, title: 'Martha Wells - Network Effect [EPUB]', status: 'downloading', size: 5242880, percentage: '72.5', timeLeft: '00:00:25', protocol: 'usenet', book: { id: 22, title: 'Network Effect', authorId: 12, authorName: 'Martha Wells' } },
   ];
@@ -3555,13 +3587,54 @@ function makeBindery() {
     if (req.query.releaseBefore) result = result.filter((book) => new Date(book.releaseDate) < new Date(String(req.query.releaseBefore)));
     res.json(page(result, req));
   });
-  app.get('/api/v1/wanted/missing', (req, res) => res.json(page(books.filter((book) => book.status === 'wanted'), req)));
+  // Like Bindery: with ?limit a page ({items, total, limit, offset}, sorted by
+  // ?sort), without it every wanted book as a bare array.
+  app.get('/api/v1/wanted/missing', (req, res) => {
+    const order = { 'date-new': (a, b) => String(b.releaseDate).localeCompare(String(a.releaseDate)), 'date-old': (a, b) => String(a.releaseDate).localeCompare(String(b.releaseDate)) }[req.query.sort] || ((a, b) => a.title.localeCompare(b.title));
+    const all = books.filter((book) => book.status === 'wanted').sort(order);
+    if (req.query.limit === undefined) return res.json(all);
+    const limit = Number(req.query.limit) || 50; const offset = Number(req.query.offset) || 0;
+    res.json({ items: all.slice(offset, offset + limit), total: all.length, limit, offset });
+  });
+  app.post('/api/v1/wanted/bulk', (req, res) => {
+    const { ids = [], action } = req.body || {};
+    if (!ids.length) return res.status(400).json({ error: 'ids required' });
+    if (!['search', 'unmonitor', 'blocklist'].includes(action)) return res.status(400).json({ error: `unknown action: ${action}` });
+    const results = {};
+    for (const id of ids) {
+      const book = books.find((b) => b.id === Number(id));
+      if (!book) { results[id] = { ok: false, error: 'book not found' }; continue; }
+      if (action === 'search') searched.push(book.id);
+      if (action === 'unmonitor') book.monitored = false;
+      results[id] = { ok: true, queued: action === 'search' };
+    }
+    res.json({ results });
+  });
+  app.get('/__searched', (req, res) => res.json(searched));
   app.post('/api/v1/book/:id/search', (req, res) => res.status(202).json({ bookId: Number(req.params.id), status: 'queued' }));
   app.get('/api/v1/queue', (req, res) => res.json({ items: queue, partial: false, staleClients: [] }));
   app.delete('/api/v1/queue/:id', (req, res) => { queue = queue.filter((item) => item.id !== Number(req.params.id)); res.json({ ok: true }); });
-  app.get('/api/v1/history', (req, res) => res.json(page([
-    { id: 41, bookId: 21, eventType: 'bookImported', sourceTitle: 'The Stone Sky [EPUB]', createdAt: new Date(now - 3600000).toISOString(), book: { id: 21, title: 'The Stone Sky', authorId: 11, authorName: 'N. K. Jemisin' } },
-  ], req)));
+  const ago = (h) => new Date(now - h * 3600000).toISOString();
+  const ref = (b) => ({ id: b.id, title: b.title, authorId: b.authorId, authorName: (authors.find((a) => a.id === b.authorId) || {}).authorName || '' });
+  const book = (id) => books.find((b) => b.id === id) || { id, title: 'Network Effect', authorId: 12 };
+  const ev = (id, bookId, eventType, sourceTitle, hours, data = {}) => ({ id, bookId, eventType, sourceTitle, createdAt: ago(hours), data: JSON.stringify(data), book: ref(book(bookId)) });
+  const history = [
+    ev(41, 21, 'bookImported', 'The Stone Sky [EPUB]', 1, { formats: 'EPUB', path: '/books/N. K. Jemisin/The Stone Sky' }),
+    ev(42, 21, 'grabbed', 'N.K.Jemisin-The.Stone.Sky-2017-EPUB', 1.2, { indexer: 'NZBgeek', size: '2404353' }),
+    ev(43, 27, 'downloadFailed', 'Martha.Wells-All.Systems.Red-2017-AUDIOBOOK', 6, { message: 'Aborted, cannot be completed - https://sabnzbd.org/not-complete' }),
+    ev(44, 27, 'grabbed', 'Martha.Wells-All.Systems.Red-2017-AUDIOBOOK', 6.3, { indexer: 'NZBgeek', size: '312000000' }),
+    ev(45, 24, 'importFailed', 'N.K.Jemisin-The.City.We.Became-2020-EPUB', 9, { message: 'No book files were found in the download' }),
+    ev(46, 24, 'grabbed', 'N.K.Jemisin-The.City.We.Became-2020-EPUB', 9.4, { indexer: 'MyAnonamouse', size: '3100000' }),
+    ev(47, 21, 'bookRenamed', 'The Stone Sky', 30, { path: '/books/N. K. Jemisin/The Broken Earth 3 - The Stone Sky/The Stone Sky.epub' }),
+    ev(48, 21, 'bookFileDeleted', 'The Stone Sky [MOBI]', 31, { reason: 'Replaced by an EPUB' }),
+    ev(49, 40, 'downloadFolderImported', 'Martha.Wells-Network.Effect-2020-EPUB', 50, { path: '/books/Martha Wells/Network Effect' }),
+    ev(50, 26, 'downloadStalled', 'N.K.Jemisin-How.Long.Til.Black.Future.Month-2018-AUDIOBOOK', 70, { message: 'No seeds for 6 hours' }),
+  ];
+  app.get('/api/v1/history', (req, res) => {
+    const rows = history.filter((e) => !req.query.eventType || e.eventType === req.query.eventType).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const limit = Math.min(500, Number(req.query.limit) || 100); const offset = Number(req.query.offset) || 0;
+    res.json({ items: rows.slice(offset, offset + limit), total: rows.length, limit, offset });
+  });
   return app;
 }
 

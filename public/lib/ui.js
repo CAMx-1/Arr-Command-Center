@@ -257,19 +257,26 @@ export function fmtDate(dateish) {
 
 export function pct(n) { return `${Math.max(0, Math.min(100, Math.round(Number(n) || 0)))}%`; }
 
-// Map a Sonarr/Radarr history eventType to a label + pill class.
+// Map a Sonarr/Radarr/Lidarr history eventType to a label + pill class.
 export function arrEventInfo(eventType) {
   switch (eventType) {
     case 'grabbed': return { label: 'Grabbed', cls: 'info' };
     case 'downloadFolderImported':
     case 'seriesFolderImported':
-    case 'movieFolderImported': return { label: 'Imported', cls: 'ok' };
+    case 'movieFolderImported':
+    case 'artistFolderImported':
+    case 'trackFileImported':
+    case 'downloadImported': return { label: 'Imported', cls: 'ok' };
     case 'downloadFailed': return { label: 'Failed', cls: 'down' };
+    case 'albumImportIncomplete': return { label: 'Import incomplete', cls: 'warn' };
     case 'episodeFileDeleted':
-    case 'movieFileDeleted': return { label: 'Deleted', cls: 'muted' };
+    case 'movieFileDeleted':
+    case 'trackFileDeleted': return { label: 'Deleted', cls: 'muted' };
     case 'downloadIgnored': return { label: 'Ignored', cls: 'muted' };
     case 'episodeFileRenamed':
-    case 'movieFileRenamed': return { label: 'Renamed', cls: 'muted' };
+    case 'movieFileRenamed':
+    case 'trackFileRenamed': return { label: 'Renamed', cls: 'muted' };
+    case 'trackFileRetagged': return { label: 'Tags written', cls: 'muted' };
     default: return { label: eventType || 'Event', cls: 'muted' };
   }
 }
