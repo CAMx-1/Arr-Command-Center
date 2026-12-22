@@ -597,9 +597,9 @@ function makeSonarr(opts = {}) {
   if (opts.cleanupDemo) series.push({ id: 5, title: 'Dexter', year: 2006, tvdbId: 79349, status: 'ended', monitored: true, seasonCount: 8, network: 'Showtime', overview: 'A blood spatter analyst leads a secret double life.', path: '/data/tv/Dexter', rootFolderPath: '/data/tv', qualityProfileId: 1, seasonFolder: true, seriesType: 'standard', statistics: { episodeFileCount: 2, episodeCount: 96, percentOfEpisodes: 2.1, sizeOnDisk: 8.2e9 }, images: [] });
   for (const x of series) if (!x.originalLanguage) x.originalLanguage = EN;
   let queue = [
-    { id: 101, title: 'Severance S02E10', seriesId: 1, downloadId: 'SABnzbd_nzo_sev0210', status: 'downloading', trackedDownloadStatus: 'ok', trackedDownloadState: 'downloading', size: 2147483648, sizeleft: 536870912, timeleft: '00:04:12', estimatedCompletionTime: new Date(Date.now() + 252000).toISOString(), downloadClient: 'SABnzbd', indexer: 'NZBgeek' },
-    { id: 102, title: 'The.Bear.S03E05.Children.1080p.WEB.h264-ETHEL', seriesId: 2, downloadId: 'SABnzbd_nzo_bear0305', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importBlocked', size: 1610612736, sizeleft: 0, downloadClient: 'SABnzbd', indexer: 'NZBgeek', statusMessages: [{ title: 'The.Bear.S03E05.Children.1080p.WEB.h264-ETHEL', messages: ['Found matching series via grab history, but release was matched to series by ID. Automatic import is not possible.'] }] },
-    { id: 103, title: 'Unknown.Show.2024.S01E01.720p.HDTV', downloadId: 'qbit_hash_unknown0101', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importPending', size: 734003200, sizeleft: 0, downloadClient: 'qBittorrent', indexer: 'Torznab', statusMessages: [{ title: 'Unknown.Show.2024.S01E01.720p.HDTV', messages: ['Unknown Series'] }] },
+    { id: 101, title: 'Severance S02E10', added: new Date(Date.now() - 12 * 60000).toISOString(), seriesId: 1, downloadId: 'SABnzbd_nzo_sev0210', status: 'downloading', trackedDownloadStatus: 'ok', trackedDownloadState: 'downloading', size: 2147483648, sizeleft: 536870912, timeleft: '00:04:12', estimatedCompletionTime: new Date(Date.now() + 252000).toISOString(), downloadClient: 'SABnzbd', indexer: 'NZBgeek' },
+    { id: 102, title: 'The.Bear.S03E05.Children.1080p.WEB.h264-ETHEL', added: new Date(Date.now() - 3 * 3600000).toISOString(), seriesId: 2, downloadId: 'SABnzbd_nzo_bear0305', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importBlocked', size: 1610612736, sizeleft: 0, downloadClient: 'SABnzbd', indexer: 'NZBgeek', statusMessages: [{ title: 'The.Bear.S03E05.Children.1080p.WEB.h264-ETHEL', messages: ['Found matching series via grab history, but release was matched to series by ID. Automatic import is not possible.'] }] },
+    { id: 103, title: 'Unknown.Show.2024.S01E01.720p.HDTV', added: new Date(Date.now() - 2 * 86400000).toISOString(), downloadId: 'qbit_hash_unknown0101', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importPending', size: 734003200, sizeleft: 0, downloadClient: 'qBittorrent', indexer: 'Torznab', statusMessages: [{ title: 'Unknown.Show.2024.S01E01.720p.HDTV', messages: ['Unknown Series'] }] },
   ];
 
   app.use((req, res, next) => {
@@ -675,8 +675,11 @@ function makeSonarr(opts = {}) {
     series.push(s);
     res.status(201).json(s);
   });
+  // History dates are fixed when the demo starts, as an app's are, instead of
+  // moving with each request.
+  const historyStart = Date.now();
   const importsSince = (req, res) => {
-    const d = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    const d = (h) => new Date(historyStart - h * 3600000).toISOString();
     const since = Date.parse(req.query.date || 0) || 0;
     const ep = (id, sid, title, year, se, e, name, h, q = 'WEBDL-1080p') => ({ id, eventType: 'downloadFolderImported', date: d(h), quality: { quality: { name: q } }, seriesId: sid, episodeId: id * 10, series: { id: sid, title, year, images: [{ coverType: 'poster', remoteUrl: `https://image.tmdb.org/t/p/w300/${sid}.jpg` }] }, episode: { id: id * 10, seriesId: sid, seasonNumber: se, episodeNumber: e, title: name } });
     const all = [
@@ -970,10 +973,10 @@ function makeRadarr(opts = {}) {
   );
   for (const m of movies) if (!m.originalLanguage) m.originalLanguage = EN;
   let queue = [
-    { id: 201, title: 'Furiosa 2024 2160p', movieId: 3, downloadId: 'SABnzbd_nzo_furiosa', status: 'downloading', trackedDownloadStatus: 'ok', trackedDownloadState: 'downloading', size: 21474836480, sizeleft: 6442450944, timeleft: '00:11:38', downloadClient: 'SABnzbd', indexer: 'DrunkenSlug' },
+    { id: 201, title: 'Furiosa 2024 2160p', added: new Date(Date.now() - 25 * 60000).toISOString(), movieId: 3, downloadId: 'SABnzbd_nzo_furiosa', status: 'downloading', trackedDownloadStatus: 'ok', trackedDownloadState: 'downloading', size: 21474836480, sizeleft: 6442450944, timeleft: '00:11:38', downloadClient: 'SABnzbd', indexer: 'DrunkenSlug' },
     // Imported, still seeding, with a warning — finished, not a problem.
-    { id: 203, title: 'Oppenheimer.2023.2160p', movieId: 2, downloadId: 'qbit_hash_opp', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'imported', size: 50000000000, sizeleft: 0, downloadClient: 'qBittorrent', statusMessages: [{ title: 'Seeding', messages: ['Seed ratio not met'] }] },
-    { id: 202, title: 'Furiosa.A.Mad.Max.Saga.2024.1080p.BluRay.x264-GROUP', movieId: 3, downloadId: 'qbit_hash_furiosa1080', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importBlocked', size: 12884901888, sizeleft: 0, downloadClient: 'qBittorrent', indexer: 'Torznab', statusMessages: [{ title: 'Furiosa.A.Mad.Max.Saga.2024.1080p.BluRay.x264-GROUP', messages: ['Not a Custom Format upgrade for existing movie file(s)', 'Movie title mismatch, automatic import is not possible'] }] },
+    { id: 203, title: 'Oppenheimer.2023.2160p', added: new Date(Date.now() - 26 * 3600000).toISOString(), movieId: 2, downloadId: 'qbit_hash_opp', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'imported', size: 50000000000, sizeleft: 0, downloadClient: 'qBittorrent', statusMessages: [{ title: 'Seeding', messages: ['Seed ratio not met'] }] },
+    { id: 202, title: 'Furiosa.A.Mad.Max.Saga.2024.1080p.BluRay.x264-GROUP', added: new Date(Date.now() - 5 * 3600000).toISOString(), movieId: 3, downloadId: 'qbit_hash_furiosa1080', status: 'completed', trackedDownloadStatus: 'warning', trackedDownloadState: 'importBlocked', size: 12884901888, sizeleft: 0, downloadClient: 'qBittorrent', indexer: 'Torznab', statusMessages: [{ title: 'Furiosa.A.Mad.Max.Saga.2024.1080p.BluRay.x264-GROUP', messages: ['Not a Custom Format upgrade for existing movie file(s)', 'Movie title mismatch, automatic import is not possible'] }] },
   ];
 
   app.use((req, res, next) => {
@@ -1002,8 +1005,11 @@ function makeRadarr(opts = {}) {
     { id: 2, title: 'Gladiator II', year: 2024, inCinemas: new Date(Date.now() + 15 * 86400000).toISOString(), hasFile: false, images: [] },
     { id: 3, title: 'Nosferatu', year: 2024, physicalRelease: new Date(Date.now() + 25 * 86400000).toISOString(), hasFile: false, images: [] },
   ]));
+  // History dates are fixed when the demo starts, as an app's are, instead of
+  // moving with each request.
+  const historyStart = Date.now();
   const importsSince = (req, res) => {
-    const d = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    const d = (h) => new Date(historyStart - h * 3600000).toISOString();
     const since = Date.parse(req.query.date || 0) || 0;
     const mv = (id, mid, title, year, h, q) => ({ id, eventType: 'downloadFolderImported', date: d(h), movieId: mid, quality: { quality: { name: q } }, movie: { id: mid, title, year, images: [{ coverType: 'poster', remoteUrl: `https://image.tmdb.org/t/p/w300/m${mid}.jpg` }] } });
     const all = [mv(201, 1, 'Dune: Part Two', 2024, 1, 'WEBDL-2160p'), mv(202, 3, 'Furiosa', 2024, 70, 'Bluray-1080p'), mv(203, 5, '1917', 2019, 140, 'Bluray-2160p'), { id: 204, eventType: 'downloadFailed', date: d(3), movieId: 2, movie: { id: 2, title: 'Oppenheimer' } }, mv(205, 2, 'Oppenheimer', 2023, 600, 'Bluray-1080p')];
