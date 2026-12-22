@@ -545,6 +545,11 @@ html[data-theme="dark"] .hex-disk-fill {
    the wrong row / nothing, most often with Search "All", the longest list).
    Render them fully so layout is stable from the first paint. */
 .modal .row { content-visibility: visible; contain-intrinsic-size: none; }
+/* Download-client lists (SABnzbd, NZBGet, the torrent clients) are short and
+   their rows are tapped while they update. With content-visibility:auto a row
+   below the screen sat at its placeholder height and grew as it scrolled into
+   view, pushing the buttons under it down while you aimed at them. */
+.list.dl-list .row { content-visibility: visible; contain-intrinsic-size: none; }
 .row.clickable { cursor: pointer; }
 .row.swipe-armed { background: linear-gradient(160deg, #fb7185, #e11d48); color: #fff; }
 .row.swipe-armed .pill, .row.swipe-armed .dim, .row.swipe-armed .meta-line span { color: #fff; }

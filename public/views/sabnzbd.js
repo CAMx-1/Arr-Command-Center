@@ -1,4 +1,4 @@
-import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, pct, poster, openModal, closeModal, autoRefresh, swipeToAction } from '../lib/ui.js';
+import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, pct, poster, openModal, closeModal, confirmModal, autoRefresh, swipeToAction } from '../lib/ui.js';
 import { statCard } from '../lib/statHex.js';
 import { liveRefresh } from '../lib/live.js';
 import { hive, posterHexCard } from '../lib/hive.js';
@@ -24,6 +24,7 @@ export async function renderSabnzbd(root, ctx) {
 async function tabQueue(root, sab, ctx) {
   const wrap = h('div', {});
   mount(root, wrap);
+  let shown = null; // the list on screen: { ids, list, header, els }
   const load = async (silent) => {
     if (!silent) mount(wrap, skeletonList());
     try {
@@ -33,13 +34,25 @@ async function tabQueue(root, sab, ctx) {
       const header = statsHeader(q);
       const slots = q.slots || [];
       if (!slots.length) {
+        shown = null;
         mount(wrap, header, h('div', { class: 'section-title' }, 'Downloads'), empty('', 'Queue is empty', 'Nothing downloading right now'));
         return;
       }
       const hex = effectiveMode(ctx.service.key) === 'hex';
+      // A live refresh with the same downloads in the same order updates the
+      // list in place. Rebuilding it every few seconds while downloads moved
+      // replayed the rows' entrance and shifted them, so a tap meant for
+      // Remove could land on the text of the row below.
+      const ids = slots.map((s) => s.nzo_id).join('|');
+      if (silent && !hex && shown && shown.ids === ids && shown.list.isConnected) {
+        shown.header = patchStats(shown.header, header);
+        slots.forEach((s, i) => { const el = shown.els[i]; if (el && el._update) el._update(s); });
+        return;
+      }
       const els = slots.map((s) => (hex ? slotHex : slotRow)(s, sab, ctx));
-      const list = hex ? hive(els, root.clientWidth) : h('div', { class: 'list' }, ...els);
+      const list = hex ? hive(els, root.clientWidth) : h('div', { class: 'list dl-list' }, ...els);
       mount(wrap, header, h('div', { class: 'section-title' }, 'Downloads'), list);
+      shown = hex ? null : { ids, list, header, els };
       lazyPosters(slots, els, buildDownloadPosters(ctx));
     } catch (err) {
       if (!silent) mount(wrap, empty('', 'Failed to load queue', err.message, { label: 'Retry', onClick: () => load(false) }));
@@ -141,42 +154,61 @@ async function buildHistoryPosters(ctx) {
   return map;
 }
 
+// The stat hexagons' values from a fresh header, without rebuilding them.
+function patchStats(current, fresh) {
+  const a = current.querySelectorAll('.stat-value'); const b = fresh.querySelectorAll('.stat-value');
+  if (a.length !== b.length || !current.isConnected) { if (current.isConnected) current.replaceWith(fresh); return fresh; }
+  a.forEach((el, i) => { el.replaceChildren(...b[i].childNodes); el.style.color = b[i].style.color; });
+  return current;
+}
+
+// Removing a download deletes its partly downloaded files, so it asks first.
+function confirmRemove(s, sab, ctx) {
+  confirmModal({
+    title: 'Remove download',
+    message: `Remove “${s.filename}” from SABnzbd? Its partly downloaded files are deleted.`,
+    confirmLabel: 'Remove', danger: true,
+    onConfirm: async () => {
+      try { await sab({ mode: 'queue', name: 'delete', value: s.nzo_id, del_files: '1' }); toast('Removed from SABnzbd', 'success'); ctx.reload(); }
+      catch (e) { toast(e.message, 'error'); }
+    },
+  });
+}
+
 function slotRow(s, sab, ctx) {
-  const prog = Number(s.percentage) || 0;
   const fallback = h('div', { class: 'poster', style: { width: '40px', height: '40px', fontSize: '18px' } }, catIcon(s.cat));
-  const remove = async () => {
-    try { await sab({ mode: 'queue', name: 'delete', value: s.nzo_id, del_files: '1' }); toast('Removed', 'success'); ctx.reload(); }
-    catch (e) { toast(e.message, 'error'); }
+  const title = h('div', { class: 'row-title' });
+  const meta = h('div', { class: 'meta-line', style: { marginTop: '4px' } });
+  const bar = h('span');
+  const paint = (x) => {
+    title.textContent = x.filename;
+    mount(meta,
+      h('span', { class: `pill ${x.status === 'Downloading' ? 'info' : 'muted'}` }, x.status),
+      x.cat ? h('span', { class: 'pill muted' }, x.cat) : null,
+      h('span', {}, `${x.sizeleft} / ${x.size}`),
+      x.timeleft && x.timeleft !== '0:00:00' ? h('span', {}, `ETA ${x.timeleft}`) : null,
+      x.priority ? h('span', { class: 'dim' }, `${x.priority} priority`) : null);
+    bar.style.width = pct(Number(x.percentage) || 0);
   };
+  paint(s);
+  const remove = () => confirmRemove(s, sab, ctx);
   const row = h('div', { class: 'row' },
     fallback,
-    h('div', { class: 'row-main' },
-      h('div', { class: 'row-title' }, s.filename),
-      h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-        h('span', { class: `pill ${s.status === 'Downloading' ? 'info' : 'muted'}` }, s.status),
-        s.cat ? h('span', { class: 'pill muted' }, s.cat) : null,
-        h('span', {}, `${s.sizeleft} / ${s.size}`),
-        s.timeleft && s.timeleft !== '0:00:00' ? h('span', {}, `ETA ${s.timeleft}`) : null,
-        s.priority ? h('span', { class: 'dim' }, `${s.priority} priority`) : null,
-      ),
-      h('div', { class: 'progress' }, h('span', { style: { width: pct(prog) } })),
-    ),
+    h('div', { class: 'row-main' }, title, meta, h('div', { class: 'progress' }, bar)),
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn sm danger', title: 'Remove', onclick: remove }, '×'),
+      h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Remove from SABnzbd', onclick: remove }, 'Remove…'),
     ),
   );
   row._applyPoster = (url) => { try { fallback.replaceWith(poster(url, '')); } catch { /* ignore */ } };
-  return swipeToAction(row, remove); // swipe left to remove (touch)
+  const el = swipeToAction(row, remove); // swipe left to reveal Remove (touch)
+  el._update = paint;
+  return el;
 }
 
 function slotHex(s, sab, ctx) {
   const prog = Number(s.percentage) || 0;
   const actions = h('div', { class: 'row-actions' },
-    h('button', { class: 'btn sm danger', title: 'Remove', onclick: async (e) => {
-      e.stopPropagation();
-      try { await sab({ mode: 'queue', name: 'delete', value: s.nzo_id, del_files: '1' }); toast('Removed', 'success'); ctx.reload(); }
-      catch (err) { toast(err.message, 'error'); }
-    } }, '×'),
+    h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Remove from SABnzbd', onclick: (e) => { e.stopPropagation(); confirmRemove(s, sab, ctx); } }, '×'),
   );
   const card = posterHexCard({
     gradient: 'linear-gradient(160deg, #4f46e5, #0f172a)',
@@ -208,12 +240,25 @@ async function tabHistory(root, sab, ctx) {
     );
     const hex = effectiveMode(ctx.service.key) === 'hex';
     const els = slots.map((s) => (hex ? historyHex : historyRow)(s, sab, ctx));
-    const list = hex ? hive(els, root.clientWidth) : h('div', { class: 'list' }, ...els);
+    const list = hex ? hive(els, root.clientWidth) : h('div', { class: 'list dl-list' }, ...els);
     mount(root, meta, list);
     lazyPosters(slots, els, buildHistoryPosters(ctx));
   } catch (err) {
     mount(root, empty('', 'Failed to load history', err.message));
   }
+}
+
+// Deleting a history entry keeps the downloaded files; it still asks first.
+function confirmHistoryDelete(s, sab, ctx) {
+  confirmModal({
+    title: 'Delete history entry',
+    message: `Delete “${s.name}” from SABnzbd’s history? The downloaded files stay where they are.`,
+    confirmLabel: 'Delete', danger: true,
+    onConfirm: async () => {
+      try { await sab({ mode: 'history', name: 'delete', value: s.nzo_id }); toast('Deleted from history', 'success'); ctx.reload(); }
+      catch (e) { toast(e.message, 'error'); }
+    },
+  });
 }
 
 function historyRow(s, sab, ctx) {
@@ -232,10 +277,7 @@ function historyRow(s, sab, ctx) {
       ),
     ),
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn sm danger', title: 'Delete', onclick: async () => {
-        try { await sab({ mode: 'history', name: 'delete', value: s.nzo_id }); toast('Deleted from history', 'success'); ctx.reload(); }
-        catch (e) { toast(e.message, 'error'); }
-      } }, '×'),
+      h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Delete from SABnzbd’s history', onclick: () => confirmHistoryDelete(s, sab, ctx) }, 'Delete…'),
     ),
   );
   row._applyPoster = (url) => { try { fallback.replaceWith(poster(url, '')); } catch { /* ignore */ } };
@@ -245,11 +287,7 @@ function historyRow(s, sab, ctx) {
 function historyHex(s, sab, ctx) {
   const ok = s.status === 'Completed';
   const actions = h('div', { class: 'row-actions' },
-    h('button', { class: 'btn sm danger', title: 'Delete', onclick: async (e) => {
-      e.stopPropagation();
-      try { await sab({ mode: 'history', name: 'delete', value: s.nzo_id }); toast('Deleted from history', 'success'); ctx.reload(); }
-      catch (err) { toast(err.message, 'error'); }
-    } }, '×'),
+    h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Delete from SABnzbd’s history', onclick: (e) => { e.stopPropagation(); confirmHistoryDelete(s, sab, ctx); } }, '×'),
   );
   const card = posterHexCard({
     gradient: 'linear-gradient(160deg, #4f46e5, #0f172a)',

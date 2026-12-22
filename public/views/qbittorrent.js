@@ -91,7 +91,7 @@ async function renderTorrents(root, qb, ctx, filter, silent) {
     }
     const hex = effectiveMode(svcKey) === 'hex';
     const els = list.map((t) => (hex ? torrentHex : torrentRow)(t, qb, ctx));
-    const view = hex ? hive(els, root.clientWidth) : h('div', { class: 'list' }, ...els);
+    const view = hex ? hive(els, root.clientWidth) : h('div', { class: 'list dl-list' }, ...els);
     mount(root, header, h('div', { class: 'section-title' }, title), view);
   } catch (err) {
     if (!silent) mount(root, empty('', 'Failed to load torrents', err.message, { label: 'Retry', onClick: () => renderTorrents(root, qb, ctx, filter, false) }));
@@ -170,7 +170,7 @@ function torrentRow(t, qb, ctx) {
         try { await qb.post(paused ? 'torrents/start' : 'torrents/stop', { hashes: t.hash }); toast(paused ? 'Resumed' : 'Paused', 'success'); ctx.reload(); }
         catch (e) { toast(e.message, 'error'); }
       } }, paused ? '▶' : '⏸'),
-      h('button', { class: 'btn sm danger', title: 'Delete', onclick: () => openDeleteModal(t, qb, ctx) }, '×'),
+      h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Remove', onclick: () => openDeleteModal(t, qb, ctx) }, 'Remove…'),
     ),
   );
 }
@@ -185,7 +185,7 @@ function torrentHex(t, qb, ctx) {
       try { await qb.post(paused ? 'torrents/start' : 'torrents/stop', { hashes: t.hash }); toast(paused ? 'Resumed' : 'Paused', 'success'); ctx.reload(); }
       catch (err) { toast(err.message, 'error'); }
     } }, paused ? '▶' : '⏸'),
-    h('button', { class: 'btn sm danger', title: 'Delete', onclick: (e) => { e.stopPropagation(); openDeleteModal(t, qb, ctx); } }, '×'),
+    h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Remove', onclick: (e) => { e.stopPropagation(); openDeleteModal(t, qb, ctx); } }, '×'),
   );
   return posterHexCard({
     gradient: GRAD,

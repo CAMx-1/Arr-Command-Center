@@ -69,7 +69,7 @@ async function renderTab(root, adapter, ctx, tab) {
       }
       const hexMode = effectiveMode(ctx.service.key) === 'hex';
       const cards = items.map((item) => hexMode ? itemHex(item, adapter, ctx) : itemRow(item, adapter, ctx));
-      mount(wrap, header, h('div', { class: 'section-title' }, tab.label), hexMode ? hive(cards, root.clientWidth) : h('div', { class: 'list' }, ...cards));
+      mount(wrap, header, h('div', { class: 'section-title' }, tab.label), hexMode ? hive(cards, root.clientWidth) : h('div', { class: 'list dl-list' }, ...cards));
     } catch (error) {
       if (!silent) mount(wrap, empty('⚠️', `Failed to load ${ctx.service.label}`, error.message, { label: 'Retry', onClick: () => load(false) }));
     }
@@ -126,7 +126,8 @@ function itemActions(item, adapter, ctx, stopPropagation = false) {
       catch (error) { toast(error.message, 'error'); }
     }) }, resume ? '▶' : '⏸'));
   }
-  buttons.push(h('button', { class: 'btn sm danger', title: 'Remove', onclick: wrap(() => openRemoveModal(item, adapter, ctx)) }, '×'));
+  // Hexagons have room for an icon; list rows say what the button does.
+  buttons.push(h('button', { class: 'btn sm danger', type: 'button', 'data-needs': 'delete', title: 'Remove', onclick: wrap(() => openRemoveModal(item, adapter, ctx)) }, stopPropagation ? '×' : 'Remove…'));
   return h('div', { class: 'row-actions' }, ...buttons);
 }
 

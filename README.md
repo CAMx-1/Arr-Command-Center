@@ -1221,8 +1221,9 @@ any change for guests). The server still enforces every rule.
   authenticated proxy.
 - **Tautulli** — active streams (direct-play/transcode, bandwidth), history, statistics,
   graphs, the titles that keep transcoding, and each person's year in review.
-- **SABnzbd** — live queue with **pause/resume**, per-item remove, **speed-limit** control,
-  and download history.
+- **SABnzbd** — live queue with **pause/resume**, per-item remove (it asks first, as it also
+  deletes the partly downloaded files), **speed-limit** control, and download history. The
+  list updates in place as downloads move, so its buttons stay where you aim.
 - **qBittorrent** — live torrent list with state, ratio, speeds, and controls, plus a seeding clean-up.
 - **Transmission & Deluge** — shared live torrent UI with downloading/completed views,
   global and per-item pause/resume, safe removal, ratio/speed/ETA details, and speed limits.
