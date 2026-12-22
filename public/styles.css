@@ -222,10 +222,13 @@ button { font-family: inherit; cursor: pointer; }
 .svc-card-drag.dragging { opacity: 0.45; transform: scale(0.98); }
 .svc-card-drag.drag-over { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .drag-handle { color: var(--text-dim); font-size: 18px; line-height: 1; margin-right: 4px; cursor: grab; user-select: none; }
-/* Prowlarr notifications bell + edit form */
-.pw-bell { position: relative; display: inline-flex; align-items: center; padding: 8px 12px; }
-.pw-bell-ico { display: inline-flex; }
-.pw-badge { position: absolute; top: 2px; right: 8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px !important; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+/* "⚠ 2 health issues" in a page's actions (lib/healthChip.js): amber for
+   warnings, red when one is an error, as the health pills are. */
+.btn.health-chip { color: #d97706; background: rgba(245, 158, 11, 0.16); }
+.btn.health-chip:hover { background: rgba(245, 158, 11, 0.26); }
+.btn.health-chip.error { color: var(--red); background: rgba(239, 68, 68, 0.12); }
+.btn.health-chip.error:hover { background: rgba(239, 68, 68, 0.2); }
+/* Prowlarr edit form */
 .pw-form { display: flex; flex-direction: column; gap: 12px; }
 .pw-field { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 12px; }
 .pw-field-label { color: var(--text-dim); font-weight: 600; font-size: 13px; }
@@ -301,6 +304,11 @@ button { font-family: inherit; cursor: pointer; }
 .stat { display: flex; flex-direction: column; gap: 4px; }
 .stat .stat-value { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
 .stat .stat-label { color: var(--text-dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+/* Service pages' stat hexagons (lib/statHex.js): the unit smaller than its
+   number ("5.0" with a smaller "MB/s"), as on the Overview's tiles. (Their
+   .stat sits right in .hex-inner; the Overview's tiles keep their own rule.) */
+.hex-inner > .stat .stat-unit { font-size: 0.6em; font-weight: 700; letter-spacing: 0; }
+.hex-inner > .stat .stat-value { white-space: nowrap; }
 
 /* non-interactive dashboard hex (stat boxes reuse the overview hex look) */
 .hex-cell.hex-static { cursor: default; }

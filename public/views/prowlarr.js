@@ -2,6 +2,8 @@ import { tabIndexerHealth } from '../lib/indexerHealthUI.js';
 import { pushTargets, pushRelease, fromProwlarr } from '../lib/releasePush.js';
 import { isLocalMode } from '../lib/connections.js';
 import { h, mount, tabs, spinner, skeletonList, empty, toast, fmtBytes, fmtRelative, timeEl, debounce, openModal, closeModal, confirmModal } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
+import { healthButton } from '../lib/healthChip.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { roleAllows } from '../lib/roleUi.js';
@@ -21,13 +23,12 @@ export async function renderProwlarr(root, ctx) {
   }
   const px = ctx.api.prowlarr(svc.key);
 
-  // Health checks power the notification bell badge.
+  // Health checks: a "health issues" button in the page actions when there are any.
   let health = [];
   try { health = await px.get('health'); } catch { /* ignore */ }
   ctx.setActions(
     viewToggle(svc.key, ctx.reload),
-    h('button', { class: 'btn pw-bell', title: 'Notifications', onclick: () => openNotifications(health) },
-      bellSvg(), health.length ? h('span', { class: 'pw-badge' }, String(health.length)) : null),
+    healthButton(health, svc.label || 'Prowlarr'),
   );
 
   const body = h('div', {});
@@ -73,39 +74,9 @@ function notConfigured() {
   );
 }
 
-const bellSvg = () => h('span', { class: 'pw-bell-ico', html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>' });
 
-// ---- Notifications (Prowlarr health checks) ----
-function openNotifications(health) {
-  const list = (health && health.length)
-    ? h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
-        h('div', { class: 'row-main' },
-          h('div', { class: 'row-title' }, c.message || c.source || 'Health issue'),
-          h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-            h('span', { class: `pill ${c.type === 'error' ? 'down' : c.type === 'warning' ? 'warn' : 'info'}` }, c.type || 'notice'),
-            c.source ? h('span', { class: 'dim' }, c.source) : null,
-            c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'More info') : null,
-          ),
-        ),
-      )))
-    : h('div', { class: 'empty', style: { padding: '24px' } }, 'No health issues — everything looks good');
-  openModal({ title: 'Prowlarr Notifications', body: list });
-}
 
 // ---- Stat header ----
-function statCard(label, value) {
-  return h('div', { class: 'hex-cell hex-static' },
-    h('div', { class: 'hex-border' }),
-    h('div', { class: 'hex-face' },
-      h('div', { class: 'hex-inner' },
-        h('div', { class: 'stat' },
-          h('span', { class: 'stat-value' }, String(value)),
-          h('span', { class: 'stat-label' }, label),
-        ),
-      ),
-    ),
-  );
-}
 
 const protoGrad = (p) => p === 'usenet' ? 'linear-gradient(160deg, #1d4ed8, #0f172a)' : 'linear-gradient(160deg, #047857, #0f172a)';
 const catNames = (ix) => {

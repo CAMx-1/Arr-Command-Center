@@ -3,6 +3,7 @@ import { renderRecap } from '../lib/recapUI.js';
 import { showcaseName } from '../lib/showcase.js';
 import { liveRefresh } from '../lib/live.js';
 import { h, mount, tabs, spinner, skeletonList, empty, pct, poster, toast, timeEl, openModal, closeModal, autoRefresh } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { barChart } from '../lib/charts.js';
@@ -15,7 +16,7 @@ export async function renderTautulli(root, ctx) {
 
   const body = h('div', {});
   const bar = tabs(body, [
-    { id: 'streams', label: 'Active Streams', render: (c) => tabStreams(c, tau, svc.key) },
+    { id: 'streams', label: 'Active streams', render: (c) => tabStreams(c, tau, svc.key) },
     { id: 'history', label: 'History', render: (c) => tabHistory(c, tau, svc.key) },
     { id: 'stats', label: 'Statistics', render: (c) => tabStats(c, tau, svc.key) },
     { id: 'graphs', label: 'Graphs', render: (c) => tabGraphs(c, tau, svc.key) },
@@ -92,7 +93,7 @@ async function tabStreams(root, tau, svcKey) {
       const nowPlaying = effectiveMode(svcKey) === 'list'
         ? h('div', { class: 'list' }, ...sessions.map((s) => streamListRow(s, tau, svcKey, reload)))
         : streamHive(sessions.map((s) => streamHex(s, tau, svcKey, reload)), root.clientWidth);
-      mount(wrap, header, h('div', { class: 'section-title' }, 'Now Playing'), nowPlaying);
+      mount(wrap, header, h('div', { class: 'section-title' }, 'Now playing'), nowPlaying);
     } catch (err) {
       if (!silent) mount(wrap, empty('', 'Failed to load activity', err.message, { label: 'Retry', onClick: () => load(false) }));
     }
@@ -101,19 +102,6 @@ async function tabStreams(root, tau, svcKey) {
   liveRefresh(wrap, { key: svcKey, type: 'tautulli' }, 5000, () => load(true));
 }
 
-function statCard(label, value) {
-  return h('div', { class: 'hex-cell hex-static' },
-    h('div', { class: 'hex-border' }),
-    h('div', { class: 'hex-face' },
-      h('div', { class: 'hex-inner' },
-        h('div', { class: 'stat' },
-          h('span', { class: 'stat-value' }, String(value)),
-          h('span', { class: 'stat-label' }, label),
-        ),
-      ),
-    ),
-  );
-}
 
 function stateInfo(state) {
   if (state === 'playing') return { icon: '', cls: 'ok' };

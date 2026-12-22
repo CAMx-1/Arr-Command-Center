@@ -29,7 +29,7 @@ export async function renderRadarr(root, ctx) {
   const arr = ctx.api.arr(svc.key);
   ctx.setActions(
     viewToggle(svc.key, (mode) => ctx.setParams({ mode }, { reload: true }), ctx.params.mode, { table: true }),
-    h('button', { class: 'btn primary', onclick: () => openAddModal(arr, ctx) }, '+ Add Movie'),
+    h('button', { class: 'btn primary', onclick: () => openAddModal(arr, ctx) }, '+ Add movie'),
   );
 
   const body = h('div', {});
@@ -87,7 +87,7 @@ async function tabMovies(root, arr, ctx) {
   try {
     const movies = [...await cachedList(`arr:${ctx.service.key}:movie`, () => arr.get('movie'), 300000, 'Radarr movies')];
     movies.sort((a, b) => a.title.localeCompare(b.title));
-    if (!movies.length) return mount(root, empty('', 'No movies yet', 'Add a movie to get started', { label: '+ Add Movie', onClick: () => openAddModal(arr, ctx) }));
+    if (!movies.length) return mount(root, empty('', 'No movies yet', 'Add a movie to get started', { label: '+ Add movie', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);
     let sortKey = ctx.params.sort || 'title';
     let direction = ctx.params.dir === 'desc' ? 'desc' : 'asc';
@@ -273,7 +273,7 @@ function queueRow(r, arr, ctx) {
 // ---- Add movie flow ----
 function openAddModal(arr, ctx) {
   openLookupModal({
-    title: 'Add Movie',
+    title: 'Add movie',
     placeholder: 'Search for a movie…',
     lookup: (term) => arr.get(`movie/lookup?term=${encodeURIComponent(term)}`),
     renderRow: (r) => lookupRow(r, arr, ctx),
@@ -324,7 +324,7 @@ async function confirmAdd(r, arr, ctx) {
     ),
     footer: h('div', { style: { display: 'flex', gap: '10px' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: doAdd }, 'Add Movie'),
+      h('button', { class: 'btn primary', onclick: doAdd }, 'Add movie'),
     ),
   });
 }

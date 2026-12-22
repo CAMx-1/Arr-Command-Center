@@ -1,5 +1,7 @@
 import { liveRefresh } from '../lib/live.js';
 import { h, mount, tabs, skeletonList, empty, toast, fmtBytes, pct, openModal, closeModal, autoRefresh } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
+export { statCard }; // integrations, extras and Unpackerr/Speedtest import it from here
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { downloadClientFor } from '../lib/downloadClients.js';
@@ -87,12 +89,6 @@ function statsHeader(adapter, session = {}, items = []) {
   ));
 }
 
-export function statCard(label, value, cls) {
-  const color = cls === 'ok' ? 'var(--green)' : cls === 'warn' ? 'var(--amber)' : cls === 'info' ? 'var(--blue)' : '';
-  return h('div', { class: 'hex-cell hex-static' }, h('div', { class: 'hex-border' }), h('div', { class: 'hex-face' }, h('div', { class: 'hex-inner' },
-    h('div', { class: 'stat' }, h('span', { class: 'stat-value', style: color ? { color } : {} }, String(value)), h('span', { class: 'stat-label' }, label)),
-  )));
-}
 
 function globalControls(adapter, ctx, session) {
   const act = async (operation, message) => {

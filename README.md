@@ -92,13 +92,13 @@ in the URL for deep-linking.*
 
 ![Overseerr pending requests with approve and decline](docs/overseerr.png)
 
-*Approve or decline pending requests with one click, browse All Requests, Issues, and
-Recently Added, or jump to Discover to create a new request — posters pulled straight
+*Approve or decline pending requests with one click, browse All requests, Issues, and
+Recently added, or jump to Discover to create a new request — posters pulled straight
 from TMDB.*
 
 ### Live request progress
 
-![All Requests with live download progress bars](docs/requests.png)
+![All requests with live download progress bars](docs/requests.png)
 
 *Every request shows where it really is — awaiting approval, downloading with percent and
 time left, upgrading, available, or an import that needs attention — matched against the
@@ -459,10 +459,10 @@ Readarr-type services get the same page as Sonarr and Radarr, with the differenc
   the app matches releases and writes tags with. **Use** switches after a confirmation, and
   **Automatically switch edition** hands the choice back to the app. Book details show the
   edition in use.
-- **Add Book** — search for one book and add it without the rest of the author's books. A new
+- **Add book** — search for one book and add it without the rest of the author's books. A new
   author comes along with only this book monitored. A copy already in the library that isn't
   monitored offers Monitor instead.
-- **Audiobooks and ebooks (Chaptarr)** — Add Author can add an author's audiobooks, ebooks or
+- **Audiobooks and ebooks (Chaptarr)** — Add author can add an author's audiobooks, ebooks or
   both, each with its own root folder and profiles. **Add ebooks** / **Add audiobooks** on the
   author page (also in Edit, and **Add format…** in ☑ Select for several authors) sets up the
   format an author is missing. Chaptarr then lists that format's books, monitored as "monitor
@@ -474,7 +474,7 @@ Readarr-type services get the same page as Sonarr and Radarr, with the differenc
   profile, "monitor new books" and tags (Chaptarr: for each format). Removing can also delete
   the author's files; Chaptarr first lists which folders and files would go and whether they
   land in its Recycle Bin.
-- **Wanted, Calendar, History** — with book covers. Wanted has Missing and Cutoff Unmet,
+- **Wanted, Calendar, History** — with book covers. Wanted has Missing and Cutoff unmet,
   per-book automatic and interactive search, Search all, and **☑ Select** to search for some
   books or stop monitoring the ones not worth looking for; each book shows its metadata source,
   so the copies of a book listed twice are told apart. History filters by Grabbed,
@@ -1183,9 +1183,9 @@ any change for guests). The server still enforces every rule.
   URL hash so any state is bookmarkable and shareable.
 - **Add / edit / delete** titles, interactive + automatic search, and a season/episode
   browser with monitor toggles. Chaptarr and Readarr have an author page with every book by
-  series, a choice of edition (for audiobooks, the narrator), Add Book for a single book, and
+  series, a choice of edition (for audiobooks, the narrator), Add book for a single book, and
   Folders and Logs tabs for admins (see [Chaptarr and other Readarr-compatible apps](#chaptarr-and-other-readarr-compatible-apps)).
-- **Wanted** tab — Missing + Cutoff Unmet, with per-item search.
+- **Wanted** tab — Missing + Cutoff unmet, with per-item search.
 - **History** tab (Sonarr, Radarr) — All, Grabbed, Imported, Failed or Files changed, kept in
   the address; **Show more** pages back. Open an event for its details: release, quality,
   languages, custom formats and score, indexer, release group, download client, size, age, how it
@@ -1196,7 +1196,7 @@ any change for guests). The server still enforces every rule.
   error grouped and counted, as for the book apps, with hints (a folder the app can't see opens
   Setup doctor).
 - **System** tab — health checks, disk space, **scheduled tasks** (how often each runs, when
-  it last ran and how long it took, when it runs next, and **Run** for admins), **updates**
+  it last ran and how long it took, when it runs next, and **Run now** for admins), **updates**
   (admins: whether a newer version is out and what changed in each; Docker installs update by
   pulling the image), quality profiles, tags (view/create/delete),
   blocklist (view/remove), and commands. Sonarr and Radarr also get a Settings section

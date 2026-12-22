@@ -17,8 +17,8 @@ export async function renderMediaServer(root, ctx) {
   const body = h('div', {});
   const bar = tabs(body, [
     { id: 'libraries', label: 'Libraries', render: (node) => librariesTab(node, media, ctx) },
-    { id: 'latest', label: 'Recently Added', render: (node) => latestTab(node, media, ctx) },
-    { id: 'sessions', label: 'Now Playing', render: (node) => sessionsTab(node, media, ctx) },
+    { id: 'latest', label: 'Recently added', render: (node) => latestTab(node, media, ctx) },
+    { id: 'sessions', label: 'Now playing', render: (node) => sessionsTab(node, media, ctx) },
     { id: 'users', label: 'Users', render: (node) => usersTab(node, media, ctx) },
     { id: 'matches', label: 'Wrong matches', render: (node) => wrongMatchesTab(node, mediaServerSource(svc)) },
     { id: 'transcodes', label: 'Transcodes', render: (node) => tabMediaTranscodes(node, ctx) },

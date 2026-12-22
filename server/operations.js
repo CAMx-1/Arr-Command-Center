@@ -164,7 +164,7 @@ async function collectBooks(svc, serviceGet) {
 }
 const ISSUE_TYPE = { 1: 'Video', 2: 'Audio', 3: 'Subtitles', 4: 'Other' };
 // Overseerr media availability codes (media.status on a request/media object).
-const MEDIA_AVAILABILITY = { 1: 'Unknown', 2: 'Pending', 3: 'Processing', 4: 'Partially Available', 5: 'Available' };
+const MEDIA_AVAILABILITY = { 1: 'Unknown', 2: 'Pending', 3: 'Processing', 4: 'Partially available', 5: 'Available' };
 
 // Human label for the availability code, defaulting to "Requested" when absent.
 const availabilityLabel = (status) => MEDIA_AVAILABILITY[Number(status)] || 'Requested';

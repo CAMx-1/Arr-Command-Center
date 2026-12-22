@@ -106,7 +106,7 @@ function speedChart(points, current) {
 
 export async function renderSpeedtest(root, ctx) {
   const client = speedtestClient(ctx.api, ctx.service.key);
-  const runBtn = roleAllows('write') ? h('button', { class: 'btn sm', onclick: async () => { runBtn.disabled = true; try { await client.run(); toast('Speedtest started. Results appear in a minute or two.', 'success'); } catch (e) { toast(e.message, 'error'); } runBtn.disabled = false; } }, 'Run speedtest') : null;
+  const runBtn = roleAllows('write') ? h('button', { class: 'btn', onclick: async () => { runBtn.disabled = true; try { await client.run(); toast('Speedtest started. Results appear in a minute or two.', 'success'); } catch (e) { toast(e.message, 'error'); } runBtn.disabled = false; } }, 'Run speedtest') : null;
   ctx.setActions(runBtn);
   let days = 14;
   const daysSel = h('select', { class: 'input', style: { width: 'auto' }, 'aria-label': 'Range' }, ...[[1, 'Last day'], [7, 'Last week'], [14, 'Last 2 weeks'], [30, 'Last 30 days']].map(([d, l]) => h('option', { value: String(d), selected: d === days ? 'selected' : null }, l)));

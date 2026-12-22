@@ -23,7 +23,7 @@ function tabLoader(root, what, render, { refreshMs = 0 } = {}) {
 
 export async function renderListenarr(root, ctx) {
   const client = listenarrClient(ctx.api, ctx.service.key);
-  ctx.setActions(h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.setParams({ tab: 'add' }, { reload: true }) }, '+ Add Audiobook'));
+  ctx.setActions(h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.setParams({ tab: 'add' }, { reload: true }) }, '+ Add audiobook'));
   const defs = [
     { id: 'library', label: 'Library', render: (c) => libraryTab(c, client, ctx, false) },
     { id: 'wanted', label: 'Wanted', render: (c) => libraryTab(c, client, ctx, true) },

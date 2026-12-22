@@ -1,4 +1,5 @@
 import { h, mount, clear, tabs, spinner, skeletonList, empty, toast, fmtBytes, pct, poster, openModal, closeModal, autoRefresh, swipeToAction } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
 import { liveRefresh } from '../lib/live.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
@@ -97,28 +98,18 @@ async function buildDownloadPosters(ctx) {
 
 function statsHeader(q) {
   const paused = q.paused || q.status === 'Paused';
+  // Same figures, names and units as the other download clients' pages.
+  const speed = paused ? 0 : (Number(q.kbpersec) || 0) * 1024;
+  const active = (q.slots || []).filter((s) => String(s.status || '') === 'Downloading').length;
   return h('div', { class: 'honeycomb' }, h('div', { class: 'hc-row' },
     statCard('Status', paused ? 'Paused' : 'Active', paused ? 'warn' : 'ok'),
-    statCard('Speed', paused ? '0' : (q.speed || q.kbpersec + ' KB/s'), 'info'),
+    statCard('Download', `${fmtBytes(speed)}/s`, 'info'),
     statCard('Remaining', q.sizeleft || fmtBytes((Number(q.mbleft) || 0) * 1048576), null),
-    statCard('Free Disk', q.diskspace1 ? `${Number(q.diskspace1).toFixed(0)} GB` : '—', null),
+    statCard('Active', String(active), null),
+    statCard('Free disk', q.diskspace1 ? `${Number(q.diskspace1).toFixed(0)} GB` : '—', null),
   ));
 }
 
-function statCard(label, value, cls) {
-  const color = cls === 'ok' ? 'var(--green)' : cls === 'warn' ? 'var(--amber)' : cls === 'info' ? 'var(--blue)' : '';
-  return h('div', { class: 'hex-cell hex-static' },
-    h('div', { class: 'hex-border' }),
-    h('div', { class: 'hex-face' },
-      h('div', { class: 'hex-inner' },
-        h('div', { class: 'stat' },
-          h('span', { class: 'stat-value', style: color ? { color } : {} }, String(value)),
-          h('span', { class: 'stat-label' }, label),
-        ),
-      ),
-    ),
-  );
-}
 
 function queueControls(q, sab, ctx) {
   const paused = q.paused || q.status === 'Paused';
@@ -126,8 +117,9 @@ function queueControls(q, sab, ctx) {
     h('button', { dataset: { needs: 'write' }, class: 'btn', onclick: async () => {
       try { await sab({ mode: paused ? 'resume' : 'pause' }); toast(paused ? 'Resumed' : 'Paused', 'success'); ctx.reload(); }
       catch (e) { toast(e.message, 'error'); }
-    } }, paused ? 'Resume' : 'Pause'),
-    h('button', { dataset: { needs: 'write' }, class: 'btn', onclick: () => openSpeedModal(q, sab, ctx) }, `Speed: ${q.speedlimit || 100}%`),
+    } }, paused ? 'Resume all' : 'Pause all'),
+    // "Speed limits", as on the other download clients; SABnzbd's single limit shows when one is set.
+    h('button', { dataset: { needs: 'write' }, class: 'btn', onclick: () => openSpeedModal(q, sab, ctx) }, Number(q.speedlimit) > 0 && Number(q.speedlimit) < 100 ? `Speed limit: ${Number(q.speedlimit)}%` : 'Speed limits'),
   ];
 }
 

@@ -6,6 +6,7 @@ import { integrationStats } from '../lib/integrationStats.js';
 import { tautulliDecision } from '../lib/playbackDecision.js';
 import { h, mount, clear, spinner, empty, fmtBytes, fmtDate, fmtRelative, pct, svcIcon, toast, openModal, confirmModal } from '../lib/ui.js';
 import { dismissKeyboardOnEnter } from '../lib/nativeApp.js';
+import { statValueParts } from '../lib/statHex.js';
 import { SERVICE_META, serviceMeta, attachLongPress, openServiceQuickActions, openInArr } from '../app.js';
 import { listFailed, removeFailed } from '../lib/failedRequests.js';
 import { visibleServices } from '../lib/servicePrefs.js';
@@ -30,7 +31,7 @@ import { prefsChanged } from '../lib/prefEvents.js';
 // ---- Activity source definitions ----
 const ACTIVITY_DEFS = [
   { id: 'failed', label: 'Failed Requests', local: true },
-  { id: 'streams', label: 'Active Streams', type: 'tautulli' },
+  { id: 'streams', label: 'Active streams', type: 'tautulli' },
   { id: 'sab', label: 'Downloads', type: 'sabnzbd' },
   { id: 'qbittorrent', label: 'Torrents', type: 'qbittorrent' },
   { id: 'sonarr', label: 'Sonarr Queue', type: 'sonarr' },
@@ -1022,12 +1023,8 @@ function hexCell(svc, st, ctx) {
   return attachLongPress(cell, () => openServiceQuickActions(svc));
 }
 
-// "29.0 Mbps" → 29.0 with a smaller "Mbps", so rates and sizes fit the tile.
-const UNIT_VALUE = /^([-+]?[\d.,]+) ([A-Za-z][A-Za-z/]*)$/;
-function statValueParts(value) {
-  const m = typeof value === 'string' && UNIT_VALUE.exec(value.trim());
-  return m ? [m[1], ' ', h('span', { class: 'stat-unit' }, m[2])] : [value];
-}
+// "29.0 Mbps" → 29.0 with a smaller "Mbps", so rates and sizes fit the tile
+// (lib/statHex.js, shared with the service pages' stat hexagons).
 function stat(value, label) {
   return h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, ...statValueParts(value)), h('span', { class: 'stat-label' }, label));
 }

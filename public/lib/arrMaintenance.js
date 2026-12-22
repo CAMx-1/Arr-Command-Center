@@ -45,7 +45,7 @@ export function tasksSection(arr, { app = 'The app' } = {}) {
     };
     mount(wrap, h('div', { class: 'list' }, ...tasks.map((t) => {
       const took = durationText(t.lastDuration);
-      const btn = admin && t.taskName ? h('button', { class: 'btn sm', type: 'button', title: `Run ${t.name} now` }, 'Run') : null;
+      const btn = admin && t.taskName ? h('button', { class: 'btn sm', type: 'button', title: `Run ${t.name} now` }, 'Run now') : null;
       if (btn) btn.onclick = () => run(t, btn);
       return h('div', { class: 'row arr-task' },
         h('div', { class: 'row-main' },

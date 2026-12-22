@@ -1,6 +1,7 @@
 import { liveRefresh } from '../lib/live.js';
 import { tabSeeding } from '../lib/seedCleanupUI.js';
 import { h, mount, tabs, spinner, skeletonList, empty, toast, fmtBytes, pct, openModal, closeModal } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { roleAllows } from '../lib/roleUi.js';
@@ -97,24 +98,15 @@ async function renderTorrents(root, qb, ctx, filter, silent) {
   }
 }
 
-function statCard(label, value, cls) {
-  const color = cls === 'ok' ? 'var(--green)' : cls === 'warn' ? 'var(--amber)' : cls === 'info' ? 'var(--blue)' : '';
-  return h('div', { class: 'hex-cell hex-static' },
-    h('div', { class: 'hex-border' }),
-    h('div', { class: 'hex-face' },
-      h('div', { class: 'hex-inner' },
-        h('div', { class: 'stat' },
-          h('span', { class: 'stat-value', style: color ? { color } : {} }, String(value)),
-          h('span', { class: 'stat-label' }, label),
-        ),
-      ),
-    ),
-  );
-}
 
 function statsHeader(info, all) {
   const active = all.filter((t) => (t.dlspeed || 0) > 0 || (t.upspeed || 0) > 0).length;
+  // Status first, as on the other download clients: qBittorrent's connection
+  // (firewalled means peers can't reach it, so it hardly seeds).
+  const conn = String(info.connection_status || '');
+  const status = conn === 'firewalled' ? ['Firewalled', 'warn'] : conn === 'disconnected' ? ['Offline', 'warn'] : ['Active', 'ok'];
   return h('div', { class: 'honeycomb' }, h('div', { class: 'hc-row' },
+    statCard('Status', status[0], status[1]),
     statCard('Download', fmtSpeed(info.dl_info_speed), 'info'),
     statCard('Upload', fmtSpeed(info.up_info_speed), 'ok'),
     statCard('Active', String(active), null),

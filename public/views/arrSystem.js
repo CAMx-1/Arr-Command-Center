@@ -62,31 +62,31 @@ export async function tabSystem(root, arr, ctx, kind) {
     ]);
     const reload = () => tabSystem(root, arr, ctx, kind);
     setTimeout(() => openRequestedTool(arr, ctx, kind), 0);
-    const run = async (name) => {
-      try { await arr.post('command', { name }); toast(`${name} started`, 'success'); }
+    const run = async (name, label = name) => {
+      try { await arr.post('command', { name }); toast(`${label} started`, 'success'); }
       catch (e) { toast(e.message, 'error'); }
     };
     const commands = kind === 'series'
-      ? [['RssSync', 'RSS Sync'], ['RefreshSeries', 'Refresh all'], ['MissingEpisodeSearch', 'Search missing'], ['Backup', 'Backup']]
-      : [['RssSync', 'RSS Sync'], ['RefreshMovie', 'Refresh all'], ['MissingMoviesSearch', 'Search missing'], ['Backup', 'Backup']];
+      ? [['RssSync', 'RSS sync'], ['RefreshSeries', 'Refresh all'], ['MissingEpisodeSearch', 'Search missing'], ['Backup', 'Back up']]
+      : [['RssSync', 'RSS sync'], ['RefreshMovie', 'Refresh all'], ['MissingMoviesSearch', 'Search missing'], ['Backup', 'Back up']];
 
     mount(root,
       h('div', { class: 'section-title' }, 'Maintenance'),
       h('div', { class: 'meta-line', style: { gap: '8px', marginBottom: '16px', flexWrap: 'wrap' } },
-        ...commands.map(([name, label]) => h('button', { class: 'btn sm', onclick: () => run(name) }, label)),
-        h('button', { class: 'btn sm primary', title: 'Re-point moved libraries to the real disk (e.g. after a Windows → Mac move)', onclick: () => openPathFix(arr, ctx, kind) }, '🛠 Fix paths'),
-        h('button', { class: 'btn sm', title: 'Find duplicate entries and choose which to delete', onclick: () => openDuplicates(arr, ctx, kind) }, '🔍 Find duplicates'),
-        h('button', { class: 'btn sm', title: 'Find files that look broken, mislabelled or in the wrong language', onclick: () => openFileHealth(arr, ctx, kind) }, '🩺 Check files'),
-        h('button', { class: 'btn sm', title: `Add folders in your root folders that ${ctx.service.label} doesn’t manage yet`, onclick: () => openExistingFolders(arr, ctx, kind) }, '📂 Add existing folders'),
-        h('button', { class: 'btn sm', title: `Videos ${ctx.service.label} doesn’t track: in ${kind === 'series' ? 'show' : 'movie'} folders, and leftover downloads in root folders`, onclick: () => openUntracked(arr, ctx, kind) }, '🧩 Untracked files'),
-        h('button', { class: 'btn sm', title: 'What was downloaded more than once, why, and the settings behind it', onclick: () => openRepeatDownloads(arr, ctx, kind) }, '🔁 Repeat downloads'),
-        h('button', { class: 'btn sm', title: 'Where the space goes, largest titles and growth', onclick: () => openInsights(arr, ctx, kind) }, '📊 Insights'),
-        h('button', { class: 'btn sm', title: `How ${ctx.service.label} reads a release name, and how each quality profile scores it`, onclick: () => openReleaseTester(ctx, ctx.service) }, '🧪 Release tester'),
+        ...commands.map(([name, label]) => h('button', { class: 'btn sm', onclick: () => run(name, label) }, label)),
+        h('button', { class: 'btn sm primary', title: 'Re-point moved libraries to the real disk (e.g. after a Windows → Mac move)', onclick: () => openPathFix(arr, ctx, kind) }, 'Fix paths'),
+        h('button', { class: 'btn sm', title: 'Find duplicate entries and choose which to delete', onclick: () => openDuplicates(arr, ctx, kind) }, 'Find duplicates'),
+        h('button', { class: 'btn sm', title: 'Find files that look broken, mislabelled or in the wrong language', onclick: () => openFileHealth(arr, ctx, kind) }, 'Check files'),
+        h('button', { class: 'btn sm', title: `Add folders in your root folders that ${ctx.service.label} doesn’t manage yet`, onclick: () => openExistingFolders(arr, ctx, kind) }, 'Add existing folders'),
+        h('button', { class: 'btn sm', title: `Videos ${ctx.service.label} doesn’t track: in ${kind === 'series' ? 'show' : 'movie'} folders, and leftover downloads in root folders`, onclick: () => openUntracked(arr, ctx, kind) }, 'Untracked files'),
+        h('button', { class: 'btn sm', title: 'What was downloaded more than once, why, and the settings behind it', onclick: () => openRepeatDownloads(arr, ctx, kind) }, 'Repeat downloads'),
+        h('button', { class: 'btn sm', title: 'Where the space goes, largest titles and growth', onclick: () => openInsights(arr, ctx, kind) }, 'Insights'),
+        h('button', { class: 'btn sm', title: `How ${ctx.service.label} reads a release name, and how each quality profile scores it`, onclick: () => openReleaseTester(ctx, ctx.service) }, 'Release tester'),
         h('button', { class: 'btn sm', title: 'Entries that waste searches or clutter the library, with bulk fixes', onclick: () => openTidyUp(arr, ctx, kind) }, 'Tidy up'),
         kind === 'movie' ? h('button', { class: 'btn sm', title: 'Trilogies and franchises you’ve started but not finished', onclick: () => openCollections(arr, ctx) }, 'Collections') : null,
         h('button', { class: 'btn sm', title: 'Titles nobody is likely to miss, to win back disk space', onclick: () => import('../lib/spacePlannerUI.js').then((m) => m.openSpacePlanner(ctx)) }, 'Free up space'),
         roleAllows('admin') ? h('button', { class: 'btn sm', title: 'Read-only checks: folders, download clients, hard links, Prowlarr sync', onclick: () => import('../lib/setupDoctorUI.js').then((m) => m.openSetupDoctor(ctx, { service: ctx.service.key })) }, 'Setup doctor') : null,
-        sameTypeInstances(ctx).length ? h('button', { class: 'btn sm', title: 'Compare profiles, formats, naming and more with another instance', onclick: () => openCompare(arr, ctx) }, '⇄ Compare with…') : null,
+        sameTypeInstances(ctx).length ? h('button', { class: 'btn sm', title: 'Compare profiles, formats, naming and more with another instance', onclick: () => openCompare(arr, ctx) }, 'Compare with…') : null,
       ),
       roleAllows('admin') && !isLocalMode() ? arrSettingsSection(ctx, ctx.service, { reload }) : null,
       h('div', { class: 'section-title' }, 'Health'),
@@ -97,8 +97,8 @@ export async function tabSystem(root, arr, ctx, kind) {
               h('div', { class: 'meta-line', style: { marginTop: '4px' } },
                 h('span', { class: `pill ${HEALTH_CLS[c.type] || 'muted'}` }, c.type || 'notice'),
                 c.source ? h('span', { class: 'dim' }, c.source) : null,
-                c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Info') : null,
-                isPathHealth(c) ? h('button', { class: 'btn sm primary', onclick: () => openPathFix(arr, ctx, kind) }, '🛠 Fix paths') : null,
+                c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'More info') : null,
+                isPathHealth(c) ? h('button', { class: 'btn sm primary', onclick: () => openPathFix(arr, ctx, kind) }, 'Fix paths') : null,
               ),
             ),
           )))
@@ -460,7 +460,7 @@ export async function tabWanted(root, arr, ctx, kind, mode = 'missing') {
     const data = await arr.get(`${endpoint}?page=1&pageSize=50&sortDirection=descending&${inc}`);
     const records = (data && data.records) || [];
     const seg = (m, label) => h('button', { class: `view-seg ${mode === m ? 'active' : ''}`, onclick: () => { if (mode !== m) tabWanted(root, arr, ctx, kind, m); } }, label);
-    const toggle = h('div', { class: 'view-toggle wanted-toggle', role: 'group', 'aria-label': 'Wanted list' }, seg('missing', 'Missing'), seg('cutoff', 'Cutoff Unmet'));
+    const toggle = h('div', { class: 'view-toggle wanted-toggle', role: 'group', 'aria-label': 'Wanted list' }, seg('missing', 'Missing'), seg('cutoff', 'Cutoff unmet'));
     const cmd = kind === 'series'
       ? (mode === 'cutoff' ? 'CutoffUnmetEpisodeSearch' : 'MissingEpisodeSearch')
       : (mode === 'cutoff' ? 'CutoffUnmetMoviesSearch' : 'MissingMoviesSearch');

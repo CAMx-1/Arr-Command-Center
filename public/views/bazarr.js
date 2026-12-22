@@ -1,4 +1,6 @@
 import { h, mount, tabs, spinner, skeletonList, empty, toast, fmtRelative, timeEl, openModal, closeModal } from '../lib/ui.js';
+import { statCard } from '../lib/statHex.js';
+import { healthButton } from '../lib/healthChip.js';
 import { dismissKeyboardOnEnter } from '../lib/nativeApp.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
@@ -35,14 +37,13 @@ export async function renderBazarr(root, ctx) {
   }
   const bz = ctx.api.bazarr(svc.key);
 
-  // Health powers the notifications bell (parity with Prowlarr).
+  // Health checks: a "health issues" button in the page actions when there are any.
   let health = [];
   try { const r = await bz.get('system/health'); health = (r && r.data) || []; } catch { /* ignore */ }
 
   ctx.setActions(
     viewToggle(svc.key, ctx.reload),
-    h('button', { class: 'btn pw-bell', title: 'Health notifications', onclick: () => openNotifications(health) },
-      bellSvg(), health.length ? h('span', { class: 'pw-badge' }, String(health.length)) : null),
+    healthButton(health, svc.label || 'Bazarr'),
   );
 
   const body = h('div', {});
@@ -70,37 +71,9 @@ function notConfigured() {
   );
 }
 
-const bellSvg = () => h('span', { class: 'pw-bell-ico', html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>' });
 
-function openNotifications(health) {
-  const list = (health && health.length)
-    ? h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
-        h('div', { class: 'row-main' },
-          h('div', { class: 'row-title' }, c.issue || c.message || 'Health issue'),
-          h('div', { class: 'meta-line', style: { marginTop: '4px' } },
-            h('span', { class: 'pill warn' }, 'Health'),
-            c.object ? h('span', { class: 'dim' }, c.object) : null,
-          ),
-        ),
-      )))
-    : h('div', { class: 'empty', style: { padding: '24px' } }, 'No health issues — everything looks good');
-  openModal({ title: 'Bazarr Notifications', body: list });
-}
 
 // ---- Stat header ----
-function statCard(label, value) {
-  return h('div', { class: 'hex-cell hex-static' },
-    h('div', { class: 'hex-border' }),
-    h('div', { class: 'hex-face' },
-      h('div', { class: 'hex-inner' },
-        h('div', { class: 'stat' },
-          h('span', { class: 'stat-value' }, String(value)),
-          h('span', { class: 'stat-label' }, label),
-        ),
-      ),
-    ),
-  );
-}
 
 // Render subtitle language chips from a list of {name, code2, forced, hi}.
 function langPills(langs, cls) {
@@ -556,7 +529,7 @@ async function tabSystem(root, ctx, bz) {
       health.length
         ? h('div', { class: 'list' }, ...health.map((c) => h('div', { class: 'row' },
             h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, c.issue || c.message || 'Issue'), c.object ? h('div', { class: 'row-sub' }, c.object) : null))))
-        : h('div', { class: 'dim' }, 'No health issues — everything looks good.'),
+        : h('div', { class: 'dim' }, 'No health issues — all good.'),
     );
 
     const langCard = h('div', { class: 'card' },

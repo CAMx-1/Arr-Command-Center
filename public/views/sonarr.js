@@ -30,7 +30,7 @@ export async function renderSonarr(root, ctx) {
   const arr = ctx.api.arr(svc.key);
   ctx.setActions(
     viewToggle(svc.key, (mode) => ctx.setParams({ mode }, { reload: true }), ctx.params.mode, { table: true }),
-    h('button', { class: 'btn primary', onclick: () => openAddModal(arr, ctx) }, '+ Add Series'),
+    h('button', { class: 'btn primary', onclick: () => openAddModal(arr, ctx) }, '+ Add series'),
   );
 
   const body = h('div', {});
@@ -55,7 +55,7 @@ async function tabSeries(root, arr, ctx) {
   try {
     const series = [...await cachedList(`arr:${ctx.service.key}:series`, () => arr.get('series'), 300000, 'Sonarr series')];
     series.sort((a, b) => a.title.localeCompare(b.title));
-    if (!series.length) return mount(root, empty('', 'No series yet', 'Add a series to get started', { label: '+ Add Series', onClick: () => openAddModal(arr, ctx) }));
+    if (!series.length) return mount(root, empty('', 'No series yet', 'Add a series to get started', { label: '+ Add series', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);
     let sortKey = ctx.params.sort || 'title';
     let direction = ctx.params.dir === 'desc' ? 'desc' : 'asc';
@@ -398,7 +398,7 @@ function seasonEpisodeRow(e, file, arr, reload) {
 // ---- Add series flow ----
 function openAddModal(arr, ctx) {
   openLookupModal({
-    title: 'Add Series',
+    title: 'Add series',
     placeholder: 'Search for a series…',
     lookup: (term) => arr.get(`series/lookup?term=${encodeURIComponent(term)}`),
     renderRow: (r) => lookupRow(r, arr, ctx),
@@ -454,7 +454,7 @@ async function confirmAdd(r, arr, ctx) {
     ),
     footer: h('div', { style: { display: 'flex', gap: '10px' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: doAdd }, 'Add Series'),
+      h('button', { class: 'btn primary', onclick: doAdd }, 'Add series'),
     ),
   });
 }

@@ -16,7 +16,7 @@ export async function renderPlex(root, ctx) {
     { id: 'server', label: 'Server', render: (c) => tabServer(c, ctx) },
     { id: 'users', label: 'Users', render: (c) => tabUsers(c, ctx) },
     { id: 'friends', label: 'Friends & sharing', render: (c) => tabSharing(c, ctx) },
-    { id: 'sessions', label: 'Now Playing', render: (c) => tabSessions(c, ctx) },
+    { id: 'sessions', label: 'Now playing', render: (c) => tabSessions(c, ctx) },
   ], `tabs-${svc.key}`, { activeId: ctx.params.tab, onChange: (id) => ctx.setParams({ tab: id === 'watchlist' ? '' : id }) });
   mount(root, bar, body);
 }

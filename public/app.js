@@ -517,12 +517,12 @@ function saveLastStatus(st) { try { localStorage.setItem(LAST_STATUS_KEY, JSON.s
 const QUICK_ACTIONS = {
   sonarr: [['series', 'Library'], ['calendar', 'Calendar'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History']],
   radarr: [['movies', 'Library'], ['calendar', 'Calendar'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History']],
-  lidarr: [['library', 'Library'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['calendar', 'Calendar'], ['history', 'History']],
-  readarr: [['library', 'Library'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['calendar', 'Calendar'], ['history', 'History']],
-  bindery: [['library', 'Library'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['calendar', 'Calendar'], ['history', 'History']],
+  lidarr: [['library', 'Library'], ['calendar', 'Calendar'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History']],
+  readarr: [['library', 'Library'], ['calendar', 'Calendar'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History']],
+  bindery: [['library', 'Library'], ['calendar', 'Calendar'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History']],
   listenarr: [['library', 'Library'], ['wanted', 'Wanted'], ['queue', 'Queue'], ['history', 'History'], ['add', 'Add audiobook']],
   sabnzbd: [['queue', 'Queue'], ['history', 'History']],
-  tautulli: [['streams', 'Active Streams'], ['history', 'History'], ['stats', 'Statistics'], ['graphs', 'Graphs'], ['transcodes', 'Transcodes'], ['recap', 'Year in review']],
+  tautulli: [['streams', 'Active streams'], ['history', 'History'], ['stats', 'Statistics'], ['graphs', 'Graphs'], ['transcodes', 'Transcodes'], ['recap', 'Year in review']],
   qbittorrent: [['downloading', 'Downloading'], ['completed', 'Completed'], ['seeding', 'Seeding clean-up']],
   transmission: [['active', 'Downloading'], ['completed', 'Completed']],
   deluge: [['active', 'Downloading'], ['completed', 'Completed']],
@@ -532,12 +532,12 @@ const QUICK_ACTIONS = {
   maintainerr: [['leaving', 'Leaving soon'], ['collections', 'Collections']],
   tdarr: [['workers', 'Workers'], ['queue', 'Queue'], ['errors', 'Errors']],
   audiobookshelf: [['listening', 'Listening'], ['recent', 'Recently added'], ['libraries', 'Libraries']],
-  overseerr: [['pending', 'Pending'], ['all', 'All Requests'], ['issues', 'Issues'], ['recent', 'Recently Added'], ['discover', 'Discover']],
+  overseerr: [['pending', 'Pending'], ['all', 'All requests'], ['issues', 'Issues'], ['recent', 'Recently added'], ['discover', 'Discover']],
   bazarr: [['series', 'Series'], ['movies', 'Movies'], ['wanted', 'Wanted'], ['history', 'History'], ['blacklist', 'Blacklist'], ['providers', 'Providers'], ['system', 'System']],
   prowlarr: [['indexers', 'Indexers'], ['health', 'Health'], ['search', 'Search'], ['history', 'History']],
-  plex: [['watchlist', 'Watchlist'], ['duplicates', 'Duplicates'], ['matches', 'Wrong matches'], ['missing', 'Missing from Plex'], ['server', 'Server'], ['users', 'Users'], ['friends', 'Friends & sharing'], ['sessions', 'Now Playing']],
-  jellyfin: [['libraries', 'Libraries'], ['latest', 'Recently Added'], ['sessions', 'Now Playing'], ['users', 'Users'], ['matches', 'Wrong matches'], ['transcodes', 'Transcodes']],
-  emby: [['libraries', 'Libraries'], ['latest', 'Recently Added'], ['sessions', 'Now Playing'], ['users', 'Users'], ['matches', 'Wrong matches'], ['transcodes', 'Transcodes']],
+  plex: [['watchlist', 'Watchlist'], ['duplicates', 'Duplicates'], ['matches', 'Wrong matches'], ['missing', 'Missing from Plex'], ['server', 'Server'], ['users', 'Users'], ['friends', 'Friends & sharing'], ['sessions', 'Now playing']],
+  jellyfin: [['libraries', 'Libraries'], ['latest', 'Recently added'], ['sessions', 'Now playing'], ['users', 'Users'], ['matches', 'Wrong matches'], ['transcodes', 'Transcodes']],
+  emby: [['libraries', 'Libraries'], ['latest', 'Recently added'], ['sessions', 'Now playing'], ['users', 'Users'], ['matches', 'Wrong matches'], ['transcodes', 'Transcodes']],
   portainer: [['containers', 'Containers'], ['environments', 'Environments']],
   glances: [['overview', 'Overview'], ['sensors', 'Temperatures'], ['containers', 'Containers']],
   syncthing: [['folders', 'Folders'], ['devices', 'Devices']],
@@ -1122,7 +1122,7 @@ function discoverSearchRow(r, seerrSvc) {
   const url = r.posterPath ? `https://image.tmdb.org/t/p/w154${r.posterPath}` : null;
   const openMeta = () => openDetailModal({ api, state }, { mediaType: r.mediaType, tmdbId: r.id, fallback: { title, overview: r.overview, posterUrl: url } });
   const st = r.mediaInfo && r.mediaInfo.status;
-  const stLabel = { 2: 'Requested', 3: 'Processing', 4: 'Partially Available', 5: 'Available' }[st];
+  const stLabel = { 2: 'Requested', 3: 'Processing', 4: 'Partially available', 5: 'Available' }[st];
   const canRequest = seerrSvc && (!st || st === 1 || (isTv && st === 4));
   const requestBtn = h('button', { class: 'btn sm primary', onclick: async (e) => {
     if (isTv) {

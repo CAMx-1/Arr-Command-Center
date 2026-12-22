@@ -37,7 +37,7 @@ function progressEl(p) {
 // Seerr request status codes
 const REQ_STATUS = { 1: { label: 'Pending', cls: 'warn' }, 2: { label: 'Approved', cls: 'ok' }, 3: { label: 'Declined', cls: 'down' } };
 // Media availability codes
-const MEDIA_STATUS = { 1: 'Unknown', 2: 'Pending', 3: 'Processing', 4: 'Partially Available', 5: 'Available' };
+const MEDIA_STATUS = { 1: 'Unknown', 2: 'Pending', 3: 'Processing', 4: 'Partially available', 5: 'Available' };
 
 // Build a TMDB poster URL from a Seerr posterPath (public CDN, loaded by browser).
 function tmdbPoster(path) {
@@ -86,9 +86,9 @@ export async function renderOverseerr(root, ctx) {
   const body = h('div', {});
   const bar = tabs(body, [
     { id: 'pending', label: 'Pending', render: (c) => tabRequests(c, seerr, ctx, 'pending') },
-    { id: 'all', label: 'All Requests', render: (c) => tabRequests(c, seerr, ctx, 'all') },
+    { id: 'all', label: 'All requests', render: (c) => tabRequests(c, seerr, ctx, 'all') },
     { id: 'issues', label: 'Issues', render: (c) => tabIssues(c, seerr, ctx) },
-    { id: 'recent', label: 'Recently Added', render: (c) => tabRecentlyAdded(c, seerr, ctx) },
+    { id: 'recent', label: 'Recently added', render: (c) => tabRecentlyAdded(c, seerr, ctx) },
     { id: 'unwatched', label: 'Never watched', render: (c) => tabNeverWatched(c, seerr, ctx) },
     { id: 'discover', label: 'Discover', render: (c) => tabDiscover(c, seerr, ctx) },
   ], `tabs-${svc.key}`, {
@@ -450,7 +450,7 @@ function discoverRow(r, seerr, ctx) {
 const DISCOVER_STATUS = {
   2: { label: 'Requested', cls: 'warn' },
   3: { label: 'Processing', cls: 'info' },
-  4: { label: 'Partially Available', cls: 'info' },
+  4: { label: 'Partially available', cls: 'info' },
   5: { label: 'Available', cls: 'ok' },
 };
 
@@ -564,7 +564,7 @@ export async function openSeasonModal(seerr, ctx, r, title) {
 
   const seasonStatus = {};
   ((detail.mediaInfo && detail.mediaInfo.seasons) || []).forEach((s) => { seasonStatus[s.seasonNumber] = s.status; });
-  const SEASON_LABEL = { 2: 'Requested', 3: 'Processing', 4: 'Partially Available', 5: 'Available' };
+  const SEASON_LABEL = { 2: 'Requested', 3: 'Processing', 4: 'Partially available', 5: 'Available' };
 
   const checks = new Map();
   const rows = requestable.map((s) => {

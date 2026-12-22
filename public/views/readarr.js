@@ -105,8 +105,8 @@ export async function renderReadarr(root, ctx) {
   ctx.setActions(
     viewToggle(svc.key, (mode) => ctx.setParams({ mode }, { reload: true }), ctx.params.mode, { table: true }),
     h('button', { class: 'btn', title: 'Entries that waste searches or clutter the library, with bulk fixes', onclick: () => openTidyUp(arr, ctx, 'author') }, 'Tidy up'),
-    h('button', { class: 'btn', 'data-needs': 'write', title: 'Add one book, without the rest of its author’s books', onclick: () => openAddBook(arr, ctx) }, '+ Add Book'),
-    h('button', { class: 'btn primary', 'data-needs': 'write', onclick: () => openAddAuthor(arr, ctx) }, '+ Add Author'),
+    h('button', { class: 'btn', 'data-needs': 'write', title: 'Add one book, without the rest of its author’s books', onclick: () => openAddBook(arr, ctx) }, '+ Add book'),
+    h('button', { class: 'btn primary', 'data-needs': 'write', onclick: () => openAddAuthor(arr, ctx) }, '+ Add author'),
   );
   const notice = h('div', {});
   const body = h('div', {});
@@ -115,9 +115,9 @@ export async function renderReadarr(root, ctx) {
   const goTab = (tab, extra = {}) => ctx.setParams({ tab, ...extra }, { reload: true });
   const bar = tabs(body, [
     { id: 'library', label: 'Library', render: (c) => tabAuthors(c, arr, ctx) },
+    { id: 'calendar', label: 'Calendar', render: (c) => tabCalendar(c, arr, ctx) },
     { id: 'wanted', label: 'Wanted', render: (c) => tabWanted(c, arr, ctx) },
     { id: 'queue', label: 'Queue', render: (c) => tabQueue(c, arr, ctx) },
-    { id: 'calendar', label: 'Calendar', render: (c) => tabCalendar(c, arr, ctx) },
     { id: 'history', label: 'History', render: (c) => tabHistory(c, arr, ctx) },
     { id: 'system', label: 'System', render: (c) => tabSystem(c, arr, ctx) },
     ...(admin ? [
@@ -161,7 +161,7 @@ async function tabAuthors(root, arr, ctx) {
   try {
     const authors = [...await cachedList(authorsKey(ctx), () => arr.get('author'), 300000, `${ctx.service.label} authors`)].sort(compareAuthors);
     if (!authors.length) {
-      return mount(root, empty('📚', 'No authors yet', 'Add an author to get started', roleAllows('write') ? { label: '+ Add Author', onClick: () => openAddAuthor(arr, ctx) } : undefined));
+      return mount(root, empty('📚', 'No authors yet', 'Add an author to get started', roleAllows('write') ? { label: '+ Add author', onClick: () => openAddAuthor(arr, ctx) } : undefined));
     }
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(key);
     // Chaptarr: authors can be set up for audiobooks, ebooks or both; the
@@ -648,7 +648,7 @@ function openAddAuthor(arr, ctx) {
   let library = [];
   cachedList(authorsKey(ctx), () => arr.get('author'), 300000).then((list) => { library = list; }).catch(() => {});
   openLookupModal({
-    title: 'Add Author',
+    title: 'Add author',
     placeholder: 'Search for an author…',
     lookup: (term) => arr.get(`author/lookup?term=${encodeURIComponent(term)}`),
     renderRow: (r) => lookupRow(r, arr, ctx, library),
@@ -753,7 +753,7 @@ async function confirmAddAuthor(r, arr, ctx) {
     ),
     footer: h('div', { style: { display: 'flex', gap: '10px' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add Author'),
+      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add author'),
     ),
   });
 }
@@ -863,7 +863,7 @@ function confirmAddAuthorFormats(r, arr, ctx, { folders, profiles, metas }) {
       search.el),
     footer: h('div', { style: { display: 'flex', gap: '10px' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add Author')),
+      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add author')),
   });
 }
 
@@ -873,7 +873,7 @@ function openAddBook(arr, ctx) {
   let library = [];
   cachedList(authorsKey(ctx), () => arr.get('author'), 300000).then((list) => { library = list; }).catch(() => {});
   openLookupModal({
-    title: 'Add Book',
+    title: 'Add book',
     placeholder: 'Search for a book title, ISBN or ASIN…',
     lookup: (term) => arr.get(`book/lookup?term=${encodeURIComponent(term)}`),
     renderRow: (r) => bookLookupRow(r, arr, ctx, library),
@@ -1005,7 +1005,7 @@ async function confirmAddBook(r, arr, ctx, author) {
       search.el),
     footer: h('div', { style: { display: 'flex', gap: '10px' } },
       h('button', { class: 'btn', onclick: closeModal }, 'Cancel'),
-      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add Book')),
+      h('button', { class: 'btn primary', onclick: (e) => doAdd(e.currentTarget) }, 'Add book')),
   });
 }
 
@@ -1241,7 +1241,7 @@ async function tabWanted(root, arr, ctx, mode = 'missing') {
             onclick: (e) => unmonitor(e.currentTarget) }, 'Unmonitor'))));
     }
     const head = h('div', { class: 'lib-head', style: { justifyContent: 'space-between' } },
-      h('div', { class: 'view-toggle wanted-toggle', role: 'group', 'aria-label': 'Wanted list' }, seg('missing', 'Missing'), seg('cutoff', 'Cutoff Unmet')),
+      h('div', { class: 'view-toggle wanted-toggle', role: 'group', 'aria-label': 'Wanted list' }, seg('missing', 'Missing'), seg('cutoff', 'Cutoff unmet')),
       offered.length > 1 ? h('div', { class: 'view-toggle', role: 'group', 'aria-label': 'Format' }, ...[['', 'All'], ...offered.map((f) => [f, `${FORMATS[f].icon} ${FORMATS[f].label}`])].map(([f, label]) => h('button', {
         class: `view-seg ${mt === f ? 'active' : ''}`, type: 'button',
         onclick: () => { if (mt !== f) ctx.setParams({ wfmt: f }, { reload: true }); },
@@ -1763,8 +1763,8 @@ async function tabSystem(root, arr, ctx) {
               h('span', { class: `pill ${HEALTH_CLS[c.type] || 'muted'}` }, c.type || 'notice'),
               c.source ? h('span', { class: 'dim' }, c.source) : null,
               isPathCheck(c) ? h('button', { class: 'btn sm', type: 'button', title: 'Downloads waiting because of this', onclick: () => ctx.setParams({ tab: 'queue', queue: 'kind:path' }, { reload: true }) }, 'Show downloads') : null,
-              c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Help') : null)))))
-        : h('div', { class: 'dim' }, 'No health issues.'),
+              c.wikiUrl ? h('a', { class: 'btn sm', href: c.wikiUrl, target: '_blank', rel: 'noopener noreferrer' }, 'More info') : null)))))
+        : h('div', { class: 'dim' }, 'No health issues — all good.'),
       pathChecks && roleAllows('admin') ? h('p', { class: 'dim', style: { fontSize: '12px' } }, `The Setup doctor above compares ${app}’s download clients, remote path mappings and folders and says what to change.`) : null,
       h('div', { class: 'section-title' }, 'Disk space'),
       (disks || []).length ? h('div', { class: 'list' }, ...disks.map((d) => {
