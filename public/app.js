@@ -1549,6 +1549,9 @@ function installCacheRevalidation() {
       if (!changed) return;
       changed = false;
       if (busy()) return; // next navigation shows the fresh data
+      // The Overview refreshes its tiles in place (no rebuild, no second
+      // round of requests for everything); other views re-render.
+      if (currentRoute() === 'home' && homeCtx) { refreshHome(homeCtx); return; }
       _pendingIntent = 'preserve';
       navigate();
     }, 250);

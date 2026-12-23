@@ -1131,8 +1131,14 @@ export function hasDotSegment(subPath) {
 
 // `authorize(req, svc, subPath)` may reject a request before it is forwarded;
 // it returns null to allow, or { status, error } to refuse (roles).
-export function createProxyRouter(cfg, { authorize, upstreamHeaders } = {}) {
+export function createProxyRouter(cfg, { authorize, upstreamHeaders, onWrite } = {}) {
   const router = express.Router();
+  // After a change the service accepted (anything but a read), e.g. so
+  // cached counts can be dropped. Never affects the reply.
+  const wrote = (req, res, key, svc, subPath) => {
+    if (!onWrite || /^(GET|HEAD|OPTIONS)$/i.test(req.method) || res.statusCode >= 400) return;
+    try { onWrite(key, svc, subPath, req.method); } catch { /* ignore */ }
+  };
   const refused = (req, res, svc, subPath) => {
     if (!authorize) return false;
     const denial = authorize(req, svc, subPath);
@@ -1173,6 +1179,7 @@ export function createProxyRouter(cfg, { authorize, upstreamHeaders } = {}) {
     if (refused(req, res, svc, subPath)) return;
     if (!(await addHeaders(req, res, svc, subPath))) return;
     await forward(svc, req.params.service, subPath, req, res);
+    wrote(req, res, req.params.service, svc, subPath);
   });
 
   // Allow proxying the service root as well.

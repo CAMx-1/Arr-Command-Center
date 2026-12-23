@@ -271,6 +271,7 @@ export function classifyLocalPath(pathname) {
     || pathname.startsWith('/api/compat')
     || pathname.startsWith('/api/digest')
     || pathname.startsWith('/api/bot')
+    || pathname.startsWith('/api/library-count/')
     || pathname === '/api/live' || pathname.startsWith('/api/live/')) return 'server-only';
   return 'passthrough';
 }

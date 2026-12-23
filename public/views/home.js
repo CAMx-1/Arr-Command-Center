@@ -28,6 +28,7 @@ import { autobrrClient, maintainerrClient, tdarrClient, absClient, normalizeTdar
 import { mediaServerFor } from '../lib/mediaServers.js';
 import { prefsChanged } from '../lib/prefEvents.js';
 import { pageHidden } from '../lib/visibility.js';
+import { isLocalMode } from '../lib/connections.js';
 
 // ---- Activity source definitions ----
 const ACTIVITY_DEFS = [
@@ -1068,6 +1069,26 @@ function fitHexStatsIn(hiveEl) {
   all();
 }
 
+// How many series, movies, artists or authors a service has, as
+// { count, refresh }. The server counts them (GET /api/library-count/<key>),
+// so the page never downloads a whole library (Radarr's can be several MB)
+// for one number. The last count is kept on this device, shows at once, and
+// is asked for again once it's 15 seconds old. Local-only mode has no server
+// and counts the list itself.
+const LIBRARY_COUNT_TTL = 15000;
+async function libraryCount(ctx, svc, countList) {
+  if (isLocalMode()) return { count: await countList(), refresh: null };
+  const result = await persistentSWR(`acc:overview:v1:${overviewScope(ctx)}:library-count:${svc.key}`,
+    () => ctx.api.getJson(`/api/library-count/${encodeURIComponent(svc.key)}`), {
+      ttl: LIBRARY_COUNT_TTL,
+      maxAge: 7 * 86400000,
+      validate: (value) => !!value && Number.isFinite(value.count),
+    });
+  const refresh = result.refresh ? result.refresh.then((fresh) => fresh.count) : null;
+  refresh?.catch(() => { /* the caller keeps the last count */ });
+  return { count: result.data.count, refresh };
+}
+
 async function hydrateCardStats(svc, ctx) {
   const { api } = ctx;
   const el = document.getElementById(`stats-${svc.key}`);
@@ -1076,24 +1097,29 @@ async function hydrateCardStats(svc, ctx) {
     if (svc.type === 'sonarr' || svc.type === 'radarr' || svc.type === 'whisparr') {
       const arr = api.arr(svc.key);
       const path = svc.type === 'radarr' ? 'movie' : 'series';
-      // Shares (and persists) the library cache with the Sonarr/Radarr views
-      // and Search, so the count shows instantly on relaunch.
-      const [items, queue] = await Promise.all([
-        cachedGet(`arr:${svc.key}:${path}`, () => arr.get(path), 300000),
+      const [lib, queue] = await Promise.all([
+        // Local-only mode counts the library it shares (and persists) with
+        // the Sonarr/Radarr views and Search.
+        libraryCount(ctx, svc, async () => {
+          const items = await cachedGet(`arr:${svc.key}:${path}`, () => arr.get(path), 300000);
+          return Array.isArray(items) ? items.length : 0;
+        }),
         arr.get('queue').catch(() => ({ records: [] })),
       ]);
-      const count = Array.isArray(items) ? items.length : 0;
       const q = (queue && queue.records) ? queue.records.length : 0;
-      mount(el, stat(count, svc.type === 'radarr' ? 'Movies' : 'Series'), stat(q, 'Queue'));
+      const paint = (count) => { if (el.isConnected) mount(el, stat(count, svc.type === 'radarr' ? 'Movies' : 'Series'), stat(q, 'Queue')); };
+      paint(lib.count);
+      lib.refresh?.then(paint).catch(() => { /* keep the last count */ });
     } else if (svc.type === 'lidarr' || svc.type === 'readarr' || svc.type === 'bindery') {
       const manager = createBookServiceClient(api, svc);
-      const [items, queue] = await Promise.all([
-        manager.library(),
+      const [lib, queue] = await Promise.all([
+        libraryCount(ctx, svc, async () => { const items = await manager.library(); return Array.isArray(items) ? items.length : 0; }),
         manager.queue().catch(() => []),
       ]);
-      const count = Array.isArray(items) ? items.length : 0;
       const q = Array.isArray(queue) ? queue.length : 0;
-      mount(el, stat(count, svc.type === 'lidarr' ? 'Artists' : 'Authors'), stat(q, 'Queue'));
+      const paint = (count) => { if (el.isConnected) mount(el, stat(count, svc.type === 'lidarr' ? 'Artists' : 'Authors'), stat(q, 'Queue')); };
+      paint(lib.count);
+      lib.refresh?.then(paint).catch(() => { /* keep the last count */ });
     } else if (svc.type === 'overseerr') {
       const cacheKey = `acc:overview:v1:${overviewScope(ctx)}:seerr-count:${svc.key}`;
       const renderCounts = (counts) => {

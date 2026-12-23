@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, publicConfig, localFallbackConfig, ALLOWED_SERVICE_TYPES, saveServiceToDisk, removeServiceFromDisk, configWritable, createServiceWriter, isInsecureExposure, buildServiceUpdate } from './config.js';
 import { createProxyRouter, pingService, serviceRequest, serviceGet, liveClientFetch, qbitApi } from './proxy.js';
+import { createLibraryCounts, libraryListPath, changesLibrary } from './libraryCounts.js';
 import { startMockServices, MOCK_PORTS } from './mock/mockServices.js';
 import { MOCK_TMDB_KEY } from './mock/tmdbMock.js';
 import { createPlexAuth } from './plexAuth.js';
@@ -492,6 +493,22 @@ app.get('/api/status/:service', async (req, res) => {
   res.json({ label: svc.label || req.params.service, type: svc.type, ...(await pingService(svc, req.params.service).catch((e) => ({ ok: false, status: 0, ms: 0, error: (e && e.message) || 'ping failed' }))) });
 });
 
+// How many series/movies/artists/authors a service has (the Overview's
+// hexagons), counted here so the page doesn't download the whole library.
+// Allowed when the caller could read that list through the proxy.
+const libraryCounts = createLibraryCounts({ get: serviceGet });
+app.get('/api/library-count/:service', async (req, res) => {
+  const key = req.params.service;
+  const svc = cfg.services[key];
+  const listPath = svc && libraryListPath(svc.type);
+  if (!svc || svc.enabled === false || !svc.baseUrl || !listPath) return res.status(404).json({ error: 'No library count for this service' });
+  const denial = roleGuard.read(req, { ...svc, key }, listPath);
+  if (denial) return res.status(denial.status || 403).json({ error: denial.error });
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await libraryCounts.count(key, { ...svc, key })); }
+  catch (e) { res.status(502).json({ error: (e && e.message) || 'Could not read the library', service: svc.label || key }); }
+});
+
 // Normalized cross-service action inbox and chronological activity feed.
 app.get('/api/operations', async (req, res) => {
   try {
@@ -817,7 +834,12 @@ const seerrHeaders = async (req, svc, subPath) => {
   if (who.error) return who;
   return who.userId ? { headers: { 'X-API-User': String(who.userId) } } : null;
 };
-app.use('/api/proxy', createProxyRouter(cfg, { authorize: (req, svc, subPath) => roleGuard.proxy(req, svc, subPath) || stepUp.proxy(req, svc, subPath), upstreamHeaders: seerrHeaders }));
+app.use('/api/proxy', createProxyRouter(cfg, {
+  authorize: (req, svc, subPath) => roleGuard.proxy(req, svc, subPath) || stepUp.proxy(req, svc, subPath),
+  upstreamHeaders: seerrHeaders,
+  // Adding or deleting through ArrCC: count that library again next time.
+  onWrite: (key, svc, subPath) => { if (libraryListPath(svc.type) && changesLibrary(subPath)) libraryCounts.forget(key); },
+}));
 
 // Live updates (Server-Sent Events) for download queues and now-playing.
 const liveHub = createLiveHub({ getService: (key) => cfg.services[key], fetchJson: (svc, p) => serviceGet(svc, p, { timeout: 8000 }), fetchClient: (svc, key) => liveClientFetch(svc, key) });
