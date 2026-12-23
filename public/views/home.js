@@ -27,6 +27,7 @@ import { downloadClientFor } from '../lib/downloadClients.js';
 import { autobrrClient, maintainerrClient, tdarrClient, absClient, normalizeTdarrWorkers } from '../lib/extraServices.js';
 import { mediaServerFor } from '../lib/mediaServers.js';
 import { prefsChanged } from '../lib/prefEvents.js';
+import { pageHidden } from '../lib/visibility.js';
 
 // ---- Activity source definitions ----
 const ACTIVITY_DEFS = [
@@ -988,6 +989,7 @@ function startSystemSampler(ctx) {
   sysTimer = setInterval(async () => {
     const hive = document.getElementById('services-hive');
     if (!hive || !getSysmonPrefs().enabled || !hive.querySelector('.hex-system')) { stopSystemSampler(); return; }
+    if (pageHidden()) return; // nobody is looking: skip the sample
     let sys; try { sys = await ctx.api.system(); } catch { return; }
     pushSysSample(sys);
     updateSystemHexes(sys);

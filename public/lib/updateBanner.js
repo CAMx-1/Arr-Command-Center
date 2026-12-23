@@ -5,6 +5,7 @@
 
 import { h } from './ui.js';
 import { api } from './api.js';
+import { pageHidden } from './visibility.js';
 
 const LOADED_BUILD_KEY = 'acc:loaded-build';
 const REFRESH_ATTEMPT_KEY = 'acc:build-refresh-attempt';
@@ -67,6 +68,7 @@ export async function initUpdateBanner({ loadedBuild = null, intervalMs = 60000,
   if (!poll) return { refreshed: false, previous, current: _baseline };
   const period = Math.max(15000, intervalMs);
   _timer = setInterval(async () => {
+    if (pageHidden()) return;
     const latest = await fetchVersion();
     if (versionChanged(_baseline, latest)) { showBanner(latest); if (_timer) clearInterval(_timer); }
   }, period);

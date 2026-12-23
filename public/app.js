@@ -37,6 +37,7 @@ import { preferredInstance, getPreferredInstanceKey, notInLibrary } from './lib/
 import { setDashboardScope } from './lib/dashboardPrefs.js';
 import { mergeState, classifyNavigation, targetScrollFor, createScrollStore } from './lib/scrollHistory.js';
 import { parseHash, buildHash, patchParams } from './lib/urlState.js';
+import { visibleInterval } from './lib/visibility.js';
 
 // Each service type's screen: the module under views/ and its render
 // function, loaded when the screen is first opened (see showView).
@@ -1649,17 +1650,18 @@ async function init() {
   await firstStatus;
   recordClientEvent('info', 'Initial route rendered', currentRoute());
 
-  // Poll connection status every 15s.
-  setInterval(refreshStatus, 15000);
+  // Poll connection status every 15s. These timers pause while the page is
+  // hidden and catch up once when it's shown again (lib/visibility.js).
+  visibleInterval(refreshStatus, 15000);
 
   // Auto-refresh the Overview activity area every 30s (silent, no flash).
-  setInterval(() => {
+  visibleInterval(() => {
     if (currentRoute() === 'home' && homeCtx) refreshHome(homeCtx);
   }, 30000);
 
   // Notifications: initial load + poll every 30s.
   refreshNotifications();
-  setInterval(refreshNotifications, 30000);
+  visibleInterval(refreshNotifications, 30000);
 
   // Version-aware refresh: config identifies the deployment that supplied this
   // page, allowing one automatic cache-busted reload when it changes.

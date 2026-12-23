@@ -1108,7 +1108,9 @@ viewer and only signals visible changes; with Instant updates set up, a webhook 
 signals the change straight away. The iOS local-only mode keeps polling.
 
 **Fast start** — a cold start downloads the Overview's code, about 30% of the app; the other
-screens load in the background, only for the apps you have, or when you open them.
+screens load in the background, only for the apps you have, or when you open them. Background
+refreshes (status, notifications, the Overview, libraries) pause while the page is hidden and
+catch up once when you come back.
 
 **Quality profiles and custom formats** — admins can edit a profile's name, upgrades,
 allowed qualities, cutoff and format scores, and a custom format's name, rename flag and

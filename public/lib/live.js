@@ -6,6 +6,7 @@
 // so nothing is missed if an event is dropped.
 import { autoRefresh } from './ui.js';
 import { isLocalMode } from './connections.js';
+import { pageHidden } from './visibility.js';
 
 export const LIVE_TYPES = new Set(['sonarr', 'radarr', 'whisparr', 'lidarr', 'readarr', 'sabnzbd', 'tautulli', 'overseerr', 'jellyfin', 'emby', 'qbittorrent', 'transmission', 'deluge', 'flood', 'nzbget']);
 const SAFETY_POLL_MS = 60000;
@@ -23,7 +24,10 @@ export function liveRefresh(sentinel, service, fallbackMs, fn) {
   let last = 0;
   let pending = null;
   const alive = () => sentinel && sentinel.isConnected;
+  // While the page is hidden, changes and polls only mark the view as behind;
+  // onVisible refreshes it once when it's shown again.
   const run = () => {
+    if (pageHidden()) return;
     const wait = MIN_GAP_MS - (Date.now() - last);
     if (wait > 0) { if (!pending) pending = setTimeout(() => { pending = null; run(); }, wait); return; }
     last = Date.now();
@@ -75,13 +79,18 @@ export function liveRefreshMany(sentinel, services, fn, { minGapMs = 2000 } = {}
   let last = 0;
   let pending = null;
   let changed = new Set();
+  // Hidden page: keep collecting which services changed and refresh them
+  // together once the page is shown again.
   const run = () => {
+    if (pageHidden()) return;
+    if (!changed.size) return;
     const wait = minGapMs - (Date.now() - last);
     if (wait > 0) { if (!pending) pending = setTimeout(() => { pending = null; run(); }, wait); return; }
     last = Date.now();
     const keys = changed; changed = new Set();
     Promise.resolve(fn(keys)).catch(() => {});
   };
+  const onVisible = () => { if (!sentinel || !sentinel.isConnected) stop(); else run(); };
   let failures = 0;
   es.addEventListener('ready', () => { failures = 0; });
   es.addEventListener('change', (e) => {
@@ -90,7 +99,8 @@ export function liveRefreshMany(sentinel, services, fn, { minGapMs = 2000 } = {}
     run();
   });
   es.onerror = () => { failures += 1; if (failures >= 3 || !sentinel || !sentinel.isConnected) stop(); };
-  function stop() { es.close(); if (pending) clearTimeout(pending); clearInterval(watch); }
+  function stop() { es.close(); if (pending) clearTimeout(pending); clearInterval(watch); document.removeEventListener('visibilitychange', onVisible); }
   const watch = setInterval(() => { if (!sentinel || !sentinel.isConnected) stop(); }, 5000);
+  document.addEventListener('visibilitychange', onVisible);
   return { stop };
 }

@@ -1,4 +1,5 @@
 import { roleAllows } from './roleUi.js';
+import { pageHidden } from './visibility.js';
 // Tiny DOM + UI helper library (no framework, no build step).
 
 // Hyperscript: h('div', {class:'x', onclick:fn}, child1, child2)
@@ -298,12 +299,23 @@ export function debounce(fn, ms = 350) {
 }
 
 // Re-run `fn` every `ms` while `sentinel` stays attached to the DOM; auto-stops
-// when it's removed (tab switch or navigation clears the view). Returns the id.
+// when it's removed (tab switch or navigation clears the view). Ticks are
+// skipped while the page is hidden; one catches up when it's shown again.
+// Returns the interval id.
 export function autoRefresh(sentinel, ms, fn) {
+  let missed = false;
+  const stop = () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
+  const run = () => Promise.resolve(fn()).catch(() => {});
+  function onVisible() {
+    if (!sentinel || !sentinel.isConnected) { stop(); return; }
+    if (!pageHidden() && missed) { missed = false; run(); }
+  }
   const id = setInterval(() => {
-    if (!sentinel || !sentinel.isConnected) { clearInterval(id); return; }
-    Promise.resolve(fn()).catch(() => {});
+    if (!sentinel || !sentinel.isConnected) { stop(); return; }
+    if (pageHidden()) { missed = true; return; }
+    run();
   }, ms);
+  document.addEventListener('visibilitychange', onVisible);
   return id;
 }
 

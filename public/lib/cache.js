@@ -2,6 +2,8 @@
 // (even if stale) and refreshes in the background when older than `ttl`. A single
 // ticker also refreshes registered entries behind the scenes, so long-lived data
 // (e.g. the Sonarr/Radarr libraries) stays warm without blocking the UI.
+import { pageHidden } from './visibility.js';
+
 const store = new Map();     // key -> { data, at }
 const inflight = new Map();  // key -> Promise
 const jobs = new Map();      // key -> { fetcher, ttl }
@@ -198,9 +200,11 @@ export function invalidatePersistentCache(key, { storage } = {}) {
   try { persistentStorage(storage)?.removeItem(key); } catch { /* unavailable */ }
 }
 // Background ticker: refresh any stale registered entry behind the scenes
-// (~every ttl) even if the user doesn't revisit the page.
+// (~every ttl) even if the user doesn't revisit the page. Not while the page
+// is hidden: the next tick after it's shown again catches up.
 if (typeof window !== 'undefined') {
   setInterval(() => {
+    if (pageHidden()) return;
     const now = Date.now();
     for (const [key, { ttl }] of jobs) {
       const e = store.get(key);
