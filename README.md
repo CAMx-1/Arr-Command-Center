@@ -1107,6 +1107,9 @@ list, update over Server-Sent Events (`/api/live/<service>`), and Home uses one 
 viewer and only signals visible changes; with Instant updates set up, a webhook from the app
 signals the change straight away. The iOS local-only mode keeps polling.
 
+**Fast start** — a cold start downloads the Overview's code, about 30% of the app; the other
+screens load in the background, only for the apps you have, or when you open them.
+
 **Quality profiles and custom formats** — admins can edit a profile's name, upgrades,
 allowed qualities, cutoff and format scores, and a custom format's name, rename flag and
 each condition's value, negate and required (System tab). Reordering qualities and adding
@@ -1340,7 +1343,9 @@ arr-command-center/
 └── docker-compose.yml
 ```
 
-No build step, no frontend framework — just modern browser ES modules served statically.
+No build step, no frontend framework — just modern browser ES modules served statically. The
+Overview loads with the app; every other screen in `views/` loads with `import()` when it's first
+opened, or in the background once the first screen is up (`VIEW_MODULES` in `app.js`).
 
 ## Scripts
 

@@ -15,31 +15,10 @@ const discoverIcon = (size = 30) => h('span', { class: 'cal-nav-ic discover-ic',
 import { splitHive, flyoutLayout } from './lib/hiveLayout.js';
 import { hiveSignature, statusDotClass } from './lib/hiveState.js';
 import { cachedGet, configurePersistence, indexedDbBackend, revalidating, clearPersistedCache } from './lib/cache.js';
+// The Overview is the usual first screen, so it loads with the app. Every
+// other screen loads when it's first opened, or in the background once the
+// first screen is up (see VIEW_MODULES and prefetchViews).
 import { renderHome, refreshHome } from './views/home.js';
-import { renderSonarr } from './views/sonarr.js';
-import { renderRadarr } from './views/radarr.js';
-import { renderLidarr, renderBindery } from './views/musicbooks.js';
-import { renderReadarr } from './views/readarr.js';
-import { renderOverseerr, openSeasonModal, openMovieRequestModal } from './views/overseerr.js';
-import { renderSabnzbd } from './views/sabnzbd.js';
-import { renderTautulli } from './views/tautulli.js';
-import { renderProwlarr } from './views/prowlarr.js';
-import { renderBazarr } from './views/bazarr.js';
-import { renderQbittorrent } from './views/qbittorrent.js';
-import { renderDownloadClient } from './views/downloadClient.js';
-import { renderIndexer } from './views/indexer.js';
-import { renderPlex } from './views/plex.js';
-import { renderMediaServer } from './views/mediaServer.js';
-import { renderAutobrr, renderMaintainerr, renderTdarr, renderAudiobookshelf } from './views/extraServices.js';
-import { renderUnpackerr, renderSpeedtest } from './views/unpackSpeed.js';
-import { renderPortainer, renderGlances, renderPihole, renderAdguard, renderSyncthing, renderNavidrome, renderPulsarr, renderTruenas, renderUnraid } from './views/integrations.js';
-import { renderEmbed } from './views/embed.js';
-import { renderSettings } from './views/settings.js';
-import { renderCalendar } from './views/calendar.js';
-import { renderListenarr } from './views/listenarr.js';
-import { renderCleanup } from './views/cleanup.js';
-import { renderDiscover } from './views/discover.js';
-import { openDetailModal } from './views/detail.js';
 import { fetchNotifications, getLastSeen, markSeen, notifKind } from './lib/notifications.js';
 import * as push from './lib/push.js';
 import { initAppearance, applyTheme, applyAccent } from './lib/theme.js';
@@ -59,48 +38,122 @@ import { setDashboardScope } from './lib/dashboardPrefs.js';
 import { mergeState, classifyNavigation, targetScrollFor, createScrollStore } from './lib/scrollHistory.js';
 import { parseHash, buildHash, patchParams } from './lib/urlState.js';
 
+// Each service type's screen: the module under views/ and its render
+// function, loaded when the screen is first opened (see showView).
 export const SERVICE_META = {
-  sonarr: { logo: '/icons/sonarr.svg', emoji: '', renderer: renderSonarr },
-  radarr: { logo: '/icons/radarr.svg', emoji: '', renderer: renderRadarr },
-  lidarr: { logo: '/icons/lidarr.svg', emoji: '🎵', renderer: renderLidarr },
-  readarr: { logo: '/icons/readarr.svg', emoji: '📚', renderer: renderReadarr },
-  bindery: { logo: '/icons/bindery.svg', emoji: '📚', renderer: renderBindery },
-  listenarr: { logo: '/icons/listenarr.svg', emoji: '🎧', renderer: renderListenarr },
-  overseerr: { logo: '/icons/overseerr.svg', emoji: '', renderer: renderOverseerr },
-  sabnzbd: { logo: '/icons/sabnzbd.svg', emoji: '⬇', renderer: renderSabnzbd },
-  tautulli: { logo: '/icons/tautulli.svg', emoji: '', renderer: renderTautulli },
-  prowlarr: { logo: '/icons/prowlarr.png', emoji: '', renderer: renderProwlarr },
-  bazarr: { logo: '/icons/bazarr.svg', emoji: '', renderer: renderBazarr },
-  qbittorrent: { logo: '/icons/qbittorrent.svg', emoji: '⬇', renderer: renderQbittorrent },
-  transmission: { logo: '/icons/transmission.svg', emoji: '🧲', renderer: renderDownloadClient },
-  deluge: { logo: '/icons/deluge.svg', emoji: '🧲', renderer: renderDownloadClient },
-  nzbget: { logo: '/icons/nzbget.svg', emoji: '⬇', renderer: renderDownloadClient },
-  flood: { logo: '/icons/flood.svg', emoji: '🌊', renderer: renderDownloadClient },
-  autobrr: { logo: '/icons/autobrr.svg', emoji: '📡', renderer: renderAutobrr },
-  maintainerr: { logo: '/icons/maintainerr.svg', emoji: '🧹', renderer: renderMaintainerr },
-  tdarr: { logo: '/icons/tdarr.svg', emoji: '🎞', renderer: renderTdarr },
-  audiobookshelf: { logo: '/icons/audiobookshelf.svg', emoji: '🎧', renderer: renderAudiobookshelf },
-  indexer: { logo: '/icons/indexer.svg', emoji: '🔍', renderer: renderIndexer },
-  plex: { logo: '/icons/plex.svg', emoji: '▶', renderer: renderPlex },
-  jellyfin: { logo: '/icons/jellyfin.svg', emoji: '▶', renderer: renderMediaServer },
-  emby: { logo: '/icons/emby.svg', emoji: '▶', renderer: renderMediaServer },
-  portainer: { logo: '/icons/portainer.svg', emoji: '🐳', renderer: renderPortainer },
-  glances: { logo: '/icons/glances.svg', emoji: '📈', renderer: renderGlances },
-  pihole: { logo: '/icons/pihole.svg', emoji: '🛡', renderer: renderPihole },
-  adguard: { logo: '/icons/adguard.svg', emoji: '🛡', renderer: renderAdguard },
-  syncthing: { logo: '/icons/syncthing.svg', emoji: '🔄', renderer: renderSyncthing },
-  navidrome: { logo: '/icons/navidrome.svg', emoji: '🎶', renderer: renderNavidrome },
-  pulsarr: { logo: '/icons/pulsarr.svg', emoji: '📝', renderer: renderPulsarr },
-  unpackerr: { logo: '/icons/unpackerr.svg', emoji: '📦', renderer: renderUnpackerr },
-  speedtest: { logo: '/icons/speedtest.svg', emoji: '⏱', renderer: renderSpeedtest },
-  truenas: { logo: '/icons/truenas.svg', emoji: '🗄', renderer: renderTruenas },
-  unraid: { logo: '/icons/unraid.svg', emoji: '🗄', renderer: renderUnraid },
+  sonarr: { logo: '/icons/sonarr.svg', emoji: '', renderer: { view: 'sonarr', name: 'renderSonarr' } },
+  radarr: { logo: '/icons/radarr.svg', emoji: '', renderer: { view: 'radarr', name: 'renderRadarr' } },
+  lidarr: { logo: '/icons/lidarr.svg', emoji: '🎵', renderer: { view: 'musicbooks', name: 'renderLidarr' } },
+  readarr: { logo: '/icons/readarr.svg', emoji: '📚', renderer: { view: 'readarr', name: 'renderReadarr' } },
+  bindery: { logo: '/icons/bindery.svg', emoji: '📚', renderer: { view: 'musicbooks', name: 'renderBindery' } },
+  listenarr: { logo: '/icons/listenarr.svg', emoji: '🎧', renderer: { view: 'listenarr', name: 'renderListenarr' } },
+  overseerr: { logo: '/icons/overseerr.svg', emoji: '', renderer: { view: 'overseerr', name: 'renderOverseerr' } },
+  sabnzbd: { logo: '/icons/sabnzbd.svg', emoji: '⬇', renderer: { view: 'sabnzbd', name: 'renderSabnzbd' } },
+  tautulli: { logo: '/icons/tautulli.svg', emoji: '', renderer: { view: 'tautulli', name: 'renderTautulli' } },
+  prowlarr: { logo: '/icons/prowlarr.png', emoji: '', renderer: { view: 'prowlarr', name: 'renderProwlarr' } },
+  bazarr: { logo: '/icons/bazarr.svg', emoji: '', renderer: { view: 'bazarr', name: 'renderBazarr' } },
+  qbittorrent: { logo: '/icons/qbittorrent.svg', emoji: '⬇', renderer: { view: 'qbittorrent', name: 'renderQbittorrent' } },
+  transmission: { logo: '/icons/transmission.svg', emoji: '🧲', renderer: { view: 'downloadClient', name: 'renderDownloadClient' } },
+  deluge: { logo: '/icons/deluge.svg', emoji: '🧲', renderer: { view: 'downloadClient', name: 'renderDownloadClient' } },
+  nzbget: { logo: '/icons/nzbget.svg', emoji: '⬇', renderer: { view: 'downloadClient', name: 'renderDownloadClient' } },
+  flood: { logo: '/icons/flood.svg', emoji: '🌊', renderer: { view: 'downloadClient', name: 'renderDownloadClient' } },
+  autobrr: { logo: '/icons/autobrr.svg', emoji: '📡', renderer: { view: 'extraServices', name: 'renderAutobrr' } },
+  maintainerr: { logo: '/icons/maintainerr.svg', emoji: '🧹', renderer: { view: 'extraServices', name: 'renderMaintainerr' } },
+  tdarr: { logo: '/icons/tdarr.svg', emoji: '🎞', renderer: { view: 'extraServices', name: 'renderTdarr' } },
+  audiobookshelf: { logo: '/icons/audiobookshelf.svg', emoji: '🎧', renderer: { view: 'extraServices', name: 'renderAudiobookshelf' } },
+  indexer: { logo: '/icons/indexer.svg', emoji: '🔍', renderer: { view: 'indexer', name: 'renderIndexer' } },
+  plex: { logo: '/icons/plex.svg', emoji: '▶', renderer: { view: 'plex', name: 'renderPlex' } },
+  jellyfin: { logo: '/icons/jellyfin.svg', emoji: '▶', renderer: { view: 'mediaServer', name: 'renderMediaServer' } },
+  emby: { logo: '/icons/emby.svg', emoji: '▶', renderer: { view: 'mediaServer', name: 'renderMediaServer' } },
+  portainer: { logo: '/icons/portainer.svg', emoji: '🐳', renderer: { view: 'integrations', name: 'renderPortainer' } },
+  glances: { logo: '/icons/glances.svg', emoji: '📈', renderer: { view: 'integrations', name: 'renderGlances' } },
+  pihole: { logo: '/icons/pihole.svg', emoji: '🛡', renderer: { view: 'integrations', name: 'renderPihole' } },
+  adguard: { logo: '/icons/adguard.svg', emoji: '🛡', renderer: { view: 'integrations', name: 'renderAdguard' } },
+  syncthing: { logo: '/icons/syncthing.svg', emoji: '🔄', renderer: { view: 'integrations', name: 'renderSyncthing' } },
+  navidrome: { logo: '/icons/navidrome.svg', emoji: '🎶', renderer: { view: 'integrations', name: 'renderNavidrome' } },
+  pulsarr: { logo: '/icons/pulsarr.svg', emoji: '📝', renderer: { view: 'integrations', name: 'renderPulsarr' } },
+  unpackerr: { logo: '/icons/unpackerr.svg', emoji: '📦', renderer: { view: 'unpackSpeed', name: 'renderUnpackerr' } },
+  speedtest: { logo: '/icons/speedtest.svg', emoji: '⏱', renderer: { view: 'unpackSpeed', name: 'renderSpeedtest' } },
+  truenas: { logo: '/icons/truenas.svg', emoji: '🗄', renderer: { view: 'integrations', name: 'renderTruenas' } },
+  unraid: { logo: '/icons/unraid.svg', emoji: '🗄', renderer: { view: 'integrations', name: 'renderUnraid' } },
   // Whisparr v2 speaks the Sonarr v3 API, so it uses the Sonarr screens.
-  whisparr: { logo: '/icons/whisparr.svg', emoji: '', renderer: renderSonarr },
+  whisparr: { logo: '/icons/whisparr.svg', emoji: '', renderer: { view: 'sonarr', name: 'renderSonarr' } },
 };
 
 // Icons shipped for apps that reuse another type's API (config "icon": "<name>").
 const ICON_OVERRIDES = { chaptarr: '/icons/chaptarr.svg' };
+
+// Screens that load on demand. A cold start then fetches the Overview's code
+// (about 30% of the app's) instead of every screen's, and the rest follows
+// in the background (prefetchViews).
+const VIEW_MODULES = {
+  sonarr: () => import('./views/sonarr.js'),
+  radarr: () => import('./views/radarr.js'),
+  musicbooks: () => import('./views/musicbooks.js'),
+  readarr: () => import('./views/readarr.js'),
+  listenarr: () => import('./views/listenarr.js'),
+  overseerr: () => import('./views/overseerr.js'),
+  sabnzbd: () => import('./views/sabnzbd.js'),
+  tautulli: () => import('./views/tautulli.js'),
+  prowlarr: () => import('./views/prowlarr.js'),
+  bazarr: () => import('./views/bazarr.js'),
+  qbittorrent: () => import('./views/qbittorrent.js'),
+  downloadClient: () => import('./views/downloadClient.js'),
+  extraServices: () => import('./views/extraServices.js'),
+  indexer: () => import('./views/indexer.js'),
+  plex: () => import('./views/plex.js'),
+  mediaServer: () => import('./views/mediaServer.js'),
+  integrations: () => import('./views/integrations.js'),
+  unpackSpeed: () => import('./views/unpackSpeed.js'),
+  embed: () => import('./views/embed.js'),
+  settings: () => import('./views/settings.js'),
+  calendar: () => import('./views/calendar.js'),
+  cleanup: () => import('./views/cleanup.js'),
+  discover: () => import('./views/discover.js'),
+  detail: () => import('./views/detail.js'),
+};
+const loadedViews = new Map(); // view -> module, once loaded
+
+function loadView(view) {
+  const load = VIEW_MODULES[view];
+  if (!load) return Promise.reject(new Error(`Unknown screen: ${view}`));
+  return load().then((mod) => { loadedViews.set(view, mod); return mod; });
+}
+
+// Open a dialog that lives in a lazily loaded screen module.
+function withView(view, fn) {
+  return loadView(view).then(fn, (err) => {
+    recordClientEvent('warn', 'Screen failed to load', `${view}: ${err?.message || err}`);
+    toast('That didn’t load. Check the connection, or reload the app.', 'error');
+  });
+}
+
+// Load the other screens' code in the background once the first screen is
+// up, so they open at once later: only screens this server uses, bottom-bar
+// shortcuts first, one at a time when the page is idle, starting a few
+// seconds in so the first screen's own requests go first. Skipped when the
+// browser asks to save data (they then load when opened).
+function prefetchViews() {
+  if (navigator.connection && navigator.connection.saveData) return;
+  const views = [];
+  const add = (view) => { if (view && VIEW_MODULES[view] && !views.includes(view)) views.push(view); };
+  const viewOf = (svc) => (svc.embed && svc.embedUrl ? 'embed' : SERVICE_META[svc.type]?.renderer?.view);
+  for (const key of pinnedServices()) {
+    if (key === CALENDAR_PIN) add('calendar');
+    else { const svc = state.services.find((s) => s.key === key); if (svc) add(viewOf(svc)); }
+  }
+  for (const svc of orderServices(state.services).filter((s) => !isHidden(s.key))) add(viewOf(svc));
+  ['settings', 'calendar', 'detail', 'cleanup'].forEach(add);
+  if (!isLocalMode()) add('discover');
+  const idle = (fn) => (typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
+  const next = () => {
+    const view = views.shift();
+    if (!view) return;
+    if (loadedViews.has(view)) { next(); return; }
+    idle(() => loadView(view).catch(() => { /* loads again when opened */ }).finally(() => setTimeout(next, 100)));
+  };
+  setTimeout(next, 3000);
+}
 
 // The type's metadata, with the service's own icon when it sets one.
 export function serviceMeta(svc) {
@@ -137,6 +190,7 @@ let _navSeq = 0;
 let _currentNavId = null;
 let _pendingIntent = null; // 'preserve' | 'new' set by reload/refresh/deep-link call sites
 let _navGen = 0;           // bumped each navigation so stale async restores cancel
+let _viewSeq = 0;          // bumped each navigation so a slow-loading screen can't replace a newer one
 let _restoreRO = null;     // active ResizeObserver during a restore
 let _restoreTimers = [];   // pending restore timers (bounded, always cleared)
 const _scrollStore = createScrollStore();
@@ -183,6 +237,7 @@ function replaceRouteParams(route, params, patch) {
 }
 
 async function navigate() {
+  const seq = ++_viewSeq; // a newer navigation supersedes a screen still loading
   const route = currentRoute();
   const routeParams = currentParams();
   try { localStorage.setItem('acc:last-route', buildHash(route, routeParams).replace(/^#\//, '')); } catch { /* ignore */ }
@@ -240,22 +295,22 @@ async function navigate() {
 
   if (route === 'settings') {
     els.title.textContent = 'Settings';
-    return renderSettings(els.view, ctx);
+    return showView(seq, ctx, 'settings', 'renderSettings');
   }
 
   if (route === 'cleanup') {
     els.title.textContent = 'Cleanup';
-    return renderCleanup(els.view, ctx);
+    return showView(seq, ctx, 'cleanup', 'renderCleanup');
   }
 
   if (route === 'calendar') {
     els.title.textContent = 'Calendar';
-    return renderCalendar(els.view, ctx);
+    return showView(seq, ctx, 'calendar', 'renderCalendar');
   }
 
   if (route === 'discover') {
     els.title.textContent = 'Discover';
-    return renderDiscover(els.view, ctx);
+    return showView(seq, ctx, 'discover', 'renderDiscover');
   }
 
   const svc = state.services.find((s) => s.key === route);
@@ -267,13 +322,35 @@ async function navigate() {
   ctx.service = svc;
   // Embed mode: render the real app in an iframe instead of the custom panel.
   if (svc.embed && svc.embedUrl) {
-    return renderEmbed(els.view, ctx);
+    return showView(seq, ctx, 'embed', 'renderEmbed');
   }
   const meta = SERVICE_META[svc.type];
   if (!meta || !meta.renderer) {
     return mount(els.view, h('div', { class: 'empty' }, 'No panel for this service type'));
   }
-  return meta.renderer(els.view, ctx);
+  return showView(seq, ctx, meta.renderer.view, meta.renderer.name);
+}
+
+// Render a screen whose code loads on demand. The first time it shows a
+// spinner while the code arrives; if another navigation starts meanwhile,
+// that one wins and this render is dropped.
+async function showView(seq, ctx, view, name) {
+  let mod = loadedViews.get(view);
+  if (!mod) {
+    mount(els.view, spinner());
+    try { mod = await loadView(view); } catch (err) {
+      if (seq !== _viewSeq) return;
+      recordClientEvent('warn', 'Screen failed to load', `${view}: ${err?.message || err}`);
+      mount(els.view, h('div', { class: 'empty' },
+        h('div', { class: 'empty-icon' }, '⚠'),
+        'This screen didn’t load',
+        h('div', { class: 'dim' }, 'The connection dropped, or Arr Command Center was just updated.'),
+        h('button', { class: 'btn primary', style: { marginTop: '12px' }, onclick: () => location.reload() }, 'Reload')));
+      return;
+    }
+    if (seq !== _viewSeq) return;
+  }
+  return mod[name](els.view, ctx);
 }
 
 // Cancel any in-flight scroll restoration (observer + timers) so we never leak
@@ -1120,17 +1197,17 @@ function discoverSearchRow(r, seerrSvc) {
   const date = r.releaseDate || r.firstAirDate || '';
   const year = date ? ` (${new Date(date).getFullYear()})` : '';
   const url = r.posterPath ? `https://image.tmdb.org/t/p/w154${r.posterPath}` : null;
-  const openMeta = () => openDetailModal({ api, state }, { mediaType: r.mediaType, tmdbId: r.id, fallback: { title, overview: r.overview, posterUrl: url } });
+  const openMeta = () => withView('detail', (m) => m.openDetailModal({ api, state }, { mediaType: r.mediaType, tmdbId: r.id, fallback: { title, overview: r.overview, posterUrl: url } }));
   const st = r.mediaInfo && r.mediaInfo.status;
   const stLabel = { 2: 'Requested', 3: 'Processing', 4: 'Partially available', 5: 'Available' }[st];
   const canRequest = seerrSvc && (!st || st === 1 || (isTv && st === 4));
   const requestBtn = h('button', { class: 'btn sm primary', onclick: async (e) => {
     if (isTv) {
       // Let the user pick which seasons to download instead of forcing all.
-      return openSeasonModal(api.seerr(seerrSvc.key), { service: { key: seerrSvc.key } }, r, title);
+      return withView('overseerr', (m) => m.openSeasonModal(api.seerr(seerrSvc.key), { service: { key: seerrSvc.key } }, r, title));
     }
     // Movies: offer install location + quality profile (same as the Overseerr view).
-    return openMovieRequestModal(api.seerr(seerrSvc.key), { service: { key: seerrSvc.key } }, r, title);
+    return withView('overseerr', (m) => m.openMovieRequestModal(api.seerr(seerrSvc.key), { service: { key: seerrSvc.key } }, r, title));
   } }, isTv ? (st === 4 ? '+ Seasons' : '+ Select seasons') : '+ Request');
   // One-tap Add straight to Sonarr/Radarr for titles nobody has requested yet;
   // the Seerr request flow stays available from the ⋯ options panel.
@@ -1219,7 +1296,7 @@ export function openInArr(m) {
 
 function searchRow(m) {
   const url = m.poster && (m.poster.remoteUrl || m.poster.url);
-  const openMeta = () => { if (m.tmdbId) openDetailModal({ api, state }, { mediaType: m.mediaType, tmdbId: m.tmdbId, fallback: { title: m.title, year: m.year, posterUrl: url } }); };
+  const openMeta = () => { if (m.tmdbId) withView('detail', (d) => d.openDetailModal({ api, state }, { mediaType: m.mediaType, tmdbId: m.tmdbId, fallback: { title: m.title, year: m.year, posterUrl: url } })); };
   const posterWrap = h('div', { style: { cursor: 'pointer', flexShrink: '0' }, title: 'View details', onclick: openMeta }, poster(url, ''));
   return h('div', { class: 'row' },
     posterWrap,
@@ -1555,6 +1632,7 @@ async function init() {
   window.addEventListener('hashchange', navigate);
   await navigate();
   firstRenderDone = true;
+  prefetchViews();
   await finishNativeLaunch();
   // Native app: arrcc:// links and home-screen quick actions (navigation only).
   if (isNativeApp()) {

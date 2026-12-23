@@ -325,13 +325,18 @@ export function settingsRows(rows) {
 
 // ---------------------------------------------------------------- history
 
+// Each app's Configure support registers its settings when its module loads,
+// which happens with that app's screen. The history can list every app, so
+// make sure they're all registered before resolving its entries.
+const loadConfigTypes = () => Promise.all([import('./configArr.js'), import('./configApps.js'), import('./configMedia.js'), import('./configClients.js')]);
+
 /** Changes made through Configure, newest first, with Undo. */
 export async function openConfigHistory(ctx, { service, resource, title } = {}) {
   const body = h('div', { class: 'cfg-history' }, spinner());
   const svc = service ? serviceOf(ctx, service) : null;
   openModal({ title: title || (svc ? `Settings changed · ${svc.label || service}` : 'Settings changed'), wide: true, body, footer: h('button', { class: 'btn', type: 'button', onclick: closeModal }, 'Close') });
   let list;
-  try { list = await ctx.api.getJson(`/api/config-history${service ? `?service=${encodeURIComponent(service)}` : ''}`); }
+  try { [list] = await Promise.all([ctx.api.getJson(`/api/config-history${service ? `?service=${encodeURIComponent(service)}` : ''}`), loadConfigTypes()]); }
   catch (e) { mount(body, empty('⚠', 'Couldn’t load the history', e.message)); return; }
   if (!body.isConnected) return;
   const entries = (Array.isArray(list) ? list : []).filter((e) => !resource || e.resource === resource);

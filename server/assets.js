@@ -9,6 +9,8 @@
 //
 // index.html also gets <link rel="modulepreload"> for the full static import
 // graph, so a cold load fetches modules in parallel instead of import-by-import.
+// Screens loaded with import() aren't part of it: they load when opened, or in
+// the background after the first screen (public/app.js, VIEW_MODULES).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
