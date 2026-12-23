@@ -67,11 +67,14 @@ function mockReleases(name) {
   ];
 }
 
-function fillSonarrLibrary(series, requestedSize) {
+// `reserved`: ids added later (the cleanup demo), left free so no two items
+// share an id, as in a real app.
+function fillSonarrLibrary(series, requestedSize, reserved = []) {
   const size = Number.parseInt(requestedSize, 10);
   if (!Number.isFinite(size) || size <= series.length) return series;
   const networks = ['Apple TV+', 'HBO', 'Netflix', 'FX', 'Prime Video'];
-  for (let id = series.length + 1; id <= size; id++) {
+  for (let id = series.length + 1; series.length + reserved.length < size; id++) {
+    if (reserved.includes(id)) continue;
     const episodeCount = 8 + (id % 5) * 4;
     const missing = id % 4 === 0 ? 0 : id % 7;
     const episodeFileCount = Math.max(0, episodeCount - missing);
@@ -100,11 +103,12 @@ function fillSonarrLibrary(series, requestedSize) {
   return series;
 }
 
-function fillRadarrLibrary(movies, requestedSize) {
+function fillRadarrLibrary(movies, requestedSize, reserved = []) {
   const size = Number.parseInt(requestedSize, 10);
   if (!Number.isFinite(size) || size <= movies.length) return movies;
   const studios = ['Aperture Pictures', 'Northstar Films', 'Beacon Studios', 'Summit Works'];
-  for (let id = movies.length + 1; id <= size; id++) {
+  for (let id = movies.length + 1; movies.length + reserved.length < size; id++) {
+    if (reserved.includes(id)) continue;
     const hasFile = id % 4 !== 0;
     const title = `Performance Movie ${String(id).padStart(3, '0')}`;
     const year = 2005 + (id % 20);
@@ -591,7 +595,7 @@ function makeSonarr(opts = {}) {
     { id: 4, title: 'Severance', year: 2022, tvdbId: 371980, status: 'continuing', monitored: false, seasonCount: 2, network: 'Apple TV+', overview: 'Duplicate entry added on another drive.', path: 'C:\\Media\\TV2\\Severance', rootFolderPath: 'C:\\Media\\TV2', statistics: { episodeFileCount: 0, episodeCount: 19, percentOfEpisodes: 0, sizeOnDisk: 0 }, images: [] },
   ];
   if (opts.series) series = opts.series.map((s) => ({ ...s }));
-  else series = fillSonarrLibrary(series, opts.librarySize);
+  else series = fillSonarrLibrary(series, opts.librarySize, opts.cleanupDemo ? [5] : []);
   // The cleanup demo (Untracked files, Repeat downloads): Dexter tracks two
   // season 2 episodes while seasons 1 and 3 sit in its folder untracked.
   if (opts.cleanupDemo) series.push({ id: 5, title: 'Dexter', year: 2006, tvdbId: 79349, status: 'ended', monitored: true, seasonCount: 8, network: 'Showtime', overview: 'A blood spatter analyst leads a secret double life.', path: '/data/tv/Dexter', rootFolderPath: '/data/tv', qualityProfileId: 1, seasonFolder: true, seriesType: 'standard', statistics: { episodeFileCount: 2, episodeCount: 96, percentOfEpisodes: 2.1, sizeOnDisk: 8.2e9 }, images: [] });
@@ -623,8 +627,11 @@ function makeSonarr(opts = {}) {
     : [{ id: 1, path: 'C:\\Media\\TV' }, { id: 2, path: 'C:\\Media\\TV2' }, { id: 3, path: '/data/tv' }];
   fs.mount(app, { getItems: () => series, rootFolders: () => rootFolders });
   app.get('/api/v3/qualityprofile', (req, res) => res.json(app.locals.profiles || MOCK_QUALITY_PROFILES));
-  // Stable fake 'added' dates (days ago derived from id) for cleanup/age features.
-  app.get('/api/v3/series', (req, res) => res.json(series.map((x) => (x.added ? x : { ...x, added: new Date(Date.now() - (120 + x.id * 97) * 86400000).toISOString() }))));
+  // Stable fake 'added' dates (days ago derived from id, counted from when the
+  // demo started) for cleanup/age features, the same in the list and per item.
+  const seriesBorn = Date.now();
+  const withSeriesAdded = (x) => (x.added ? x : { ...x, added: new Date(seriesBorn - (120 + x.id * 97) * 86400000).toISOString() });
+  app.get('/api/v3/series', (req, res) => res.json(series.map(withSeriesAdded)));
   app.get('/api/v3/queue', (req, res) => res.json({ page: 1, pageSize: 20, totalRecords: queue.length, records: queue }));
   app.delete('/api/v3/queue/:id', (req, res) => { queue = queue.filter(q => q.id !== Number(req.params.id)); res.json({}); });
   app.get('/api/v3/calendar', (req, res) => {
@@ -726,7 +733,7 @@ function makeSonarr(opts = {}) {
     res.json(series.filter((s) => ids.includes(s.id)));
   });
   app.delete('/api/v3/series/editor', (req, res) => { const ids = (req.body && req.body.seriesIds) || []; series = series.filter((s) => !ids.includes(s.id)); res.json({}); });
-  app.get('/api/v3/series/:id', (req, res) => { const x = series.find((s) => s.id === Number(req.params.id)); return x ? res.json(x) : res.status(404).json({ message: 'NotFound' }); });
+  app.get('/api/v3/series/:id', (req, res) => { const x = series.find((s) => s.id === Number(req.params.id)); return x ? res.json(withSeriesAdded(x)) : res.status(404).json({ message: 'NotFound' }); });
   app.put('/api/v3/series/:id', (req, res) => {
     const id = Number(req.params.id);
     const idx = series.findIndex((s) => s.id === id);
@@ -964,7 +971,7 @@ function makeRadarr(opts = {}) {
     { id: 5, title: '1917', year: 2019, tmdbId: 530915, status: 'released', monitored: true, hasFile: true, runtime: 119, overview: 'Two soldiers race against time to deliver a message.', path: 'C:\\Media\\Movies\\1917 (2019)', rootFolderPath: 'C:\\Media\\Movies', sizeOnDisk: 8589934592, studio: 'DreamWorks', images: [], movieFile: { id: 105, movieId: 5, relativePath: '1917.mkv', quality: { quality: { id: 19, name: 'Bluray-2160p', resolution: 2160 }, revision: { version: 1, real: 0, isRepack: false } }, size: 734003200, mediaInfo: { videoCodec: 'XviD', audioCodec: 'MP3', audioChannels: 2, audioStreamCount: 1, resolution: '720x304', runTime: '0:21:40' } } },
   ];
   if (opts.movies) movies = opts.movies.map((m) => ({ ...m }));
-  else movies = fillRadarrLibrary(movies, opts.librarySize);
+  else movies = fillRadarrLibrary(movies, opts.librarySize, opts.cleanupDemo ? [6, 7] : []);
   // The cleanup demo: a movie with a video Radarr can't name (no year), and
   // one with a second copy in its folder.
   if (opts.cleanupDemo) movies.push(
@@ -999,7 +1006,9 @@ function makeRadarr(opts = {}) {
     : rootFoldersOld.map(({ id, path }) => ({ id, path }));
   fs.mount(app, { getItems: () => movies, rootFolders: () => rootFolders });
   app.get('/api/v3/qualityprofile', (req, res) => res.json(app.locals.profiles || MOCK_QUALITY_PROFILES));
-  app.get('/api/v3/movie', (req, res) => res.json(movies.map((x) => (x.added ? x : { ...x, added: new Date(Date.now() - (90 + (x.id % 40) * 23) * 86400000).toISOString() }))));
+  const moviesBorn = Date.now();
+  const withMovieAdded = (x) => (x.added ? x : { ...x, added: new Date(moviesBorn - (90 + (x.id % 40) * 23) * 86400000).toISOString() });
+  app.get('/api/v3/movie', (req, res) => res.json(movies.map(withMovieAdded)));
   app.get('/api/v3/calendar', (req, res) => res.json([
     { id: 1, title: 'Furiosa', year: 2024, digitalRelease: new Date(Date.now() + 5 * 86400000).toISOString(), hasFile: false, images: [] },
     { id: 2, title: 'Gladiator II', year: 2024, inCinemas: new Date(Date.now() + 15 * 86400000).toISOString(), hasFile: false, images: [] },
@@ -1089,7 +1098,7 @@ function makeRadarr(opts = {}) {
     res.json(movies.filter((m) => ids.includes(m.id)));
   });
   app.delete('/api/v3/movie/editor', (req, res) => { const ids = (req.body && req.body.movieIds) || []; movies = movies.filter((m) => !ids.includes(m.id)); res.json({}); });
-  app.get('/api/v3/movie/:id', (req, res) => { const x = movies.find((m) => m.id === Number(req.params.id)); return x ? res.json(x) : res.status(404).json({ message: 'NotFound' }); });
+  app.get('/api/v3/movie/:id', (req, res) => { const x = movies.find((m) => m.id === Number(req.params.id)); return x ? res.json(withMovieAdded(x)) : res.status(404).json({ message: 'NotFound' }); });
   app.put('/api/v3/movie/:id', (req, res) => {
     const id = Number(req.params.id);
     const idx = movies.findIndex((m) => m.id === id);

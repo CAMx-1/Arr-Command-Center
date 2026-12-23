@@ -54,7 +54,7 @@ export function webhooksCard() {
         h('div', { class: 'row-actions', style: { flexWrap: 'wrap' } }, install, rotate));
     };
     mount(card,
-      h('p', { class: 'dim', style: { fontSize: '13px', margin: '0 0 10px' } }, 'Apps can tell Arr Command Center the moment something happens, so open pages update and notifications go out straight away instead of on the next check (up to a minute). Each address contains a secret, so treat it like a password.'),
+      h('p', { class: 'dim', style: { fontSize: '13px', margin: '0 0 10px' } }, 'Apps can tell Arr Command Center the moment something happens, so open pages and libraries update and notifications go out straight away instead of on the next check (up to a minute, or 5 minutes for a library). Each address contains a secret, so treat it like a password.'),
       h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', fontSize: '13px', marginBottom: '10px' } }, h('span', {}, 'Address the apps use to reach this server'), baseInput),
       d.hooks.length ? h('div', { class: 'list' }, ...d.hooks.map(row)) : h('div', { class: 'dim' }, 'Add Sonarr, Radarr, Seerr, Tautulli, SABnzbd or qBittorrent first.'),
       h('p', { class: 'dim', style: { fontSize: '12px', marginTop: '10px' } }, 'If you use Cloudflare Access or a login in front of this server, let /api/hooks/ through, or use the server’s local address here.'));

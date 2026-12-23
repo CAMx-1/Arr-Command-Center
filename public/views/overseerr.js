@@ -6,6 +6,7 @@ import { addFailed } from '../lib/failedRequests.js';
 import { hive, posterHexCard } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { cachedGet } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { api } from '../lib/api.js';
 import { tabNeverWatched } from '../lib/neverWatchedUI.js';
 import { requestStage, findLibraryItem, queueFor, requestedSeasons } from '../lib/requestProgress.js';
@@ -17,7 +18,7 @@ async function loadPipeline(services) {
     const path = svc.type === 'sonarr' ? 'series' : 'movie';
     const arr = api.arr(svc.key);
     const [items, queue] = await Promise.all([
-      cachedGet(`arr:${svc.key}:${path}`, () => arr.get(path), 300000).catch(() => []),
+      cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(api, svc.key, path), 300000).catch(() => []),
       arr.get(`queue?page=1&pageSize=200&include${svc.type === 'sonarr' ? 'Series' : 'Movie'}=false`).catch(() => ({ records: [] })),
     ]);
     return { lib: { svc, items: Array.isArray(items) ? items : [] }, queue: { svc, records: (queue && queue.records) || [] } };

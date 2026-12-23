@@ -13,6 +13,7 @@ import { isLocalMode } from '../lib/connections.js';
 import { hive, virtualHive, posterHexCard, pagedLibrary } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { cachedGet, cachedList, invalidate } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { queueActions, removeWithUndo } from '../lib/queueActions.js';
 import { openLookupModal } from '../lib/lookupSearch.js';
 import { libraryFilter } from '../lib/libraryFilter.js';
@@ -53,7 +54,7 @@ export async function renderSonarr(root, ctx) {
 async function tabSeries(root, arr, ctx) {
   mount(root, skeletonList());
   try {
-    const series = [...await cachedList(`arr:${ctx.service.key}:series`, () => arr.get('series'), 300000, 'Sonarr series')];
+    const series = [...await cachedList(`arr:${ctx.service.key}:series`, libraryFetcher(ctx.api, ctx.service.key, 'series'), 300000, 'Sonarr series')];
     series.sort((a, b) => a.title.localeCompare(b.title));
     if (!series.length) return mount(root, empty('', 'No series yet', 'Add a series to get started', { label: '+ Add series', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);

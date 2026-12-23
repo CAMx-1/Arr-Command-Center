@@ -15,6 +15,7 @@ const discoverIcon = (size = 30) => h('span', { class: 'cal-nav-ic discover-ic',
 import { splitHive, flyoutLayout } from './lib/hiveLayout.js';
 import { hiveSignature, statusDotClass } from './lib/hiveState.js';
 import { cachedGet, configurePersistence, indexedDbBackend, revalidating, clearPersistedCache } from './lib/cache.js';
+import { libraryFetcher } from './lib/arrLibrary.js';
 // The Overview is the usual first screen, so it loads with the app. Every
 // other screen loads when it's first opened, or in the background once the
 // first screen is up (see VIEW_MODULES and prefetchViews).
@@ -1049,7 +1050,7 @@ async function loadLibraries() {
     const out = [];
     try {
       const path = svc.type === 'sonarr' ? 'series' : 'movie';
-      const items = await cachedGet(`arr:${svc.key}:${path}`, () => api.arr(svc.key).get(path), 300000);
+      const items = await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(api, svc.key, path), 300000);
       for (const it of (items || [])) {
         out.push({
           svc, title: it.title, year: it.year, tmdbId: it.tmdbId, tvdbId: it.tvdbId,

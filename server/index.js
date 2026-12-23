@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, publicConfig, localFallbackConfig, ALLOWED_SERVICE_TYPES, saveServiceToDisk, removeServiceFromDisk, configWritable, createServiceWriter, isInsecureExposure, buildServiceUpdate } from './config.js';
 import { createProxyRouter, pingService, serviceRequest, serviceGet, liveClientFetch, qbitApi } from './proxy.js';
 import { createLibraryCounts, libraryListPath, changesLibrary } from './libraryCounts.js';
+import { createLibraryStore, serveStoredList } from './libraryStore.js';
 import { startMockServices, MOCK_PORTS } from './mock/mockServices.js';
 import { MOCK_TMDB_KEY } from './mock/tmdbMock.js';
 import { createPlexAuth } from './plexAuth.js';
@@ -40,7 +41,7 @@ import { createDiscover } from './discover.js';
 import { createServiceAccess, pushFilter } from './serviceAccess.js';
 import { discover, cleanHosts, localSubnets, DEFAULT_PORTS, freeKey } from './discovery.js';
 import { createIndexerSend } from './indexerSend.js';
-import { createWebhooks, debounced, arrWebhookNotification, qbitPrefsPlan, qbitCommand } from './webhooks.js';
+import { createWebhooks, debounced, arrWebhookNotification, qbitPrefsPlan, qbitCommand, NS as WEBHOOK_NS } from './webhooks.js';
 import { createDigest, describeSchedule } from './digest.js';
 import { createBotCore, createTelegramPoller, createDiscordHandler, publicBot, applyBotSettings, upsertBotUser } from './chatBot.js';
 import * as automation from './automation.js';
@@ -193,7 +194,20 @@ const discordBot = createDiscordHandler({ core: bot });
 // Webhooks from Sonarr/Radarr/Seerr/Tautulli (no session: the per-service
 // token in the URL is the secret). Wrong tokens count toward a lockout.
 const pollSoon = debounced(() => { if (poller) poller.tick().catch(() => {}); });
-const webhooks = createWebhooks({ cfg, store, onEvent: ({ key }) => { try { liveHub.nudge(key); } catch { /* not started */ } pollSoon(); } });
+// Every series, movie, artist and author, kept in memory and updated from the
+// apps' webhooks and from changes made here (libraryStore.js). An app that has
+// called its webhook gets fewer full re-reads.
+const libraries = createLibraryStore({
+  services: () => Object.entries(cfg.services || {}),
+  get: serviceGet,
+  hasWebhook: (key) => !!(((store.get(WEBHOOK_NS, {}) || {})[key]) || {}).lastAt,
+  log: (msg) => console.log(msg),
+});
+const webhooks = createWebhooks({ cfg, store, onEvent: ({ key, svc, body }) => {
+  try { libraries.event(key, svc.type, body); } catch { /* never fail the sender */ }
+  try { liveHub.nudge(key); } catch { /* not started */ }
+  pollSoon();
+} });
 const hookLimiter = createAuthLimiter({ maxFailures: 30, windowMs: 10 * 60000, baseLockMs: 5 * 60000 });
 app.post('/api/hooks/:key/:token', (req, res, next) => {
   const client = req.socket.remoteAddress || 'unknown';
@@ -382,7 +396,7 @@ mountUserRoutes(app, plexAuth, { plex, cfg, mediaUsers });
 const APP_VERSION = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || ''); } catch { return ''; } })();
 const selfBackup = createSelfBackup({
   cfg, store, serviceWriter, stepUp, plexAuth, appVersion: APP_VERSION,
-  onServiceSaved: (key) => { statusCache.invalidate(key); uptime.forget(key); },
+  onServiceSaved: (key) => { statusCache.invalidate(key); uptime.forget(key); libraries.forget(key); },
   after: (parts) => { if (parts.includes('notifications')) { push.reloadPush(); telegramBot.restart(); } },
 });
 app.use('/api/self-backup', selfBackup.router);
@@ -505,8 +519,12 @@ app.get('/api/library-count/:service', async (req, res) => {
   const denial = roleGuard.read(req, { ...svc, key }, listPath);
   if (denial) return res.status(denial.status || 403).json({ error: denial.error });
   res.set('Cache-Control', 'no-store');
-  try { res.json(await libraryCounts.count(key, { ...svc, key })); }
-  catch (e) { res.status(502).json({ error: (e && e.message) || 'Could not read the library', service: svc.label || key }); }
+  try {
+    // Libraries kept in memory answer at once; Bindery is counted on its own.
+    const counted = libraries.supports(svc.type) ? await libraries.count(key) : await libraryCounts.count(key, { ...svc, key });
+    if (!counted) throw new Error('Could not read the library');
+    res.json(counted);
+  } catch (e) { res.status(502).json({ error: (e && e.message) || 'Could not read the library', service: svc.label || key }); }
 });
 
 // Normalized cross-service action inbox and chronological activity feed.
@@ -536,6 +554,7 @@ app.get('/api/diagnostics', (req, res) => {
       mock: !!cfg.mock,
       services: Object.keys(cfg.services).length,
     },
+    libraries: libraries.stats(),
     requests: requestLog.slice(-100).reverse(),
   });
 });
@@ -837,8 +856,12 @@ const seerrHeaders = async (req, svc, subPath) => {
 app.use('/api/proxy', createProxyRouter(cfg, {
   authorize: (req, svc, subPath) => roleGuard.proxy(req, svc, subPath) || stepUp.proxy(req, svc, subPath),
   upstreamHeaders: seerrHeaders,
-  // Adding or deleting through ArrCC: count that library again next time.
-  onWrite: (key, svc, subPath) => { if (libraryListPath(svc.type) && changesLibrary(subPath)) libraryCounts.forget(key); },
+  // Whole libraries come from memory; changes made here update that copy.
+  serveRead: (req, res, key, svc, subPath) => serveStoredList(libraries, req, res, key, svc, subPath),
+  onWrite: (key, svc, subPath, method) => {
+    libraries.wrote(key, svc.type, method, subPath);
+    if (libraryListPath(svc.type) && changesLibrary(subPath)) libraryCounts.forget(key);
+  },
 }));
 
 // Live updates (Server-Sent Events) for download queues and now-playing.
@@ -1080,6 +1103,7 @@ app.post('/api/config/service', express.json({ limit: '32kb' }), async (req, res
     cfg.services[key] = { ...clean }; // apply live (proxy/status read cfg.services per request)
     statusCache.invalidate(key);
     uptime.forget(key);
+    libraries.forget(key);
     res.json({ ok: true, savedIn: where, services: servicesFor(req) });
   } catch (err) {
     res.status(500).json({ error: `Could not save the service: ${err.message}` });
@@ -1144,6 +1168,7 @@ app.delete('/api/config/service/:key', async (req, res) => {
     delete cfg.services[key];
     statusCache.invalidate(key);
     uptime.forget(key);
+    libraries.forget(key);
     res.json({ ok: true, savedIn: where, services: servicesFor(req) });
   } catch (err) {
     res.status(500).json({ error: `Could not save the change: ${err.message}` });
@@ -1190,6 +1215,8 @@ const server = app.listen(cfg.port, cfg.host, () => {
   console.log(`  Services: ${Object.keys(cfg.services).join(', ')}`);
   if (cfg.mock) console.log('  Mode: DEMO (mock data)\n');
   else console.log('');
+  // Read every library once, then keep them current (libraryStore.js).
+  libraries.start();
 });
 
 // Background poller for automatic push notifications. Disable with NOTIFY_DISABLE=1;
@@ -1227,6 +1254,7 @@ function shutdown() {
   if (automationTimer) clearInterval(automationTimer);
   clearInterval(insightsTimer); clearTimeout(insightsFirst); clearInterval(digestTimer); clearInterval(recapTimer); clearTimeout(recapFirst); telegramBot.stop();
   statusCache.stop();
+  libraries.stop();
   uptime.flush();
   server.close();
   for (const s of mockServers) s.close();

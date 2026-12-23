@@ -4,7 +4,7 @@
 // (e.g. the Sonarr/Radarr libraries) stays warm without blocking the UI.
 import { pageHidden } from './visibility.js';
 
-const store = new Map();     // key -> { data, at }
+const store = new Map();     // key -> { data, at, etag }
 const inflight = new Map();  // key -> Promise
 const jobs = new Map();      // key -> { fetcher, ttl }
 
@@ -24,34 +24,79 @@ export function configurePersistence({ backend = null, scope: sc = '' } = {}) { 
 const pid = (key) => `${scope}|${key}`;
 const emit = (name, detail) => { try { globalThis.dispatchEvent?.(new CustomEvent(name, { detail })); } catch { /* non-DOM */ } };
 
+// A saved copy also notes when the server last said it was still current
+// (a small record beside it), so an unchanged library isn't written again.
+const checkedId = (key) => `${pid(key)}#checked`;
 async function readPersisted(key) {
   if (!persist || !shouldPersist(key)) return null;
   try {
-    const rec = await persist.get(pid(key));
-    if (!rec || !Number.isFinite(rec.at) || Date.now() - rec.at > PERSIST_MAX_AGE) return null;
-    return rec;
+    const [rec, checked] = await Promise.all([persist.get(pid(key)), Promise.resolve(persist.get(checkedId(key))).catch(() => null)]);
+    if (!rec || !Number.isFinite(rec.at)) return null;
+    const at = checked && rec.etag && checked.etag === rec.etag && Number.isFinite(checked.at) ? Math.max(rec.at, checked.at) : rec.at;
+    if (Date.now() - at > PERSIST_MAX_AGE) return null;
+    return { ...rec, at };
   } catch { return null; }
 }
-function writePersisted(key, data, at) {
+function writePersisted(key, data, at, etag = null) {
   if (!persist || !shouldPersist(key) || data == null) return;
-  Promise.resolve().then(() => persist.set(pid(key), { data, at })).catch(() => {});
+  Promise.resolve().then(() => persist.set(pid(key), { data, at, etag })).catch(() => {});
+}
+function writeChecked(key, at, etag) {
+  if (!persist || !shouldPersist(key) || !etag) return;
+  Promise.resolve().then(() => persist.set(checkedId(key), { at, etag })).catch(() => {});
 }
 
-function run(key) {
+// A fetcher may answer versioned(data, etag): it's then passed { etag } next
+// time, and can answer notModified() when its source says that version is
+// still current (lib/arrLibrary.js). Nothing is downloaded or compared then.
+// `refreshing`: the source is reading its own copy again, so check once more
+// in a few seconds.
+const VERSIONED = Symbol('versioned');
+export const versioned = (data, etag, { refreshing = false } = {}) => ({ [VERSIONED]: true, data, etag: etag || null, refreshing });
+export const notModified = ({ refreshing = false } = {}) => ({ [VERSIONED]: true, notModified: true, refreshing });
+const RECHECK_MS = 8000;
+const rechecks = new Map(); // key -> checks in a row asked for by "refreshing"
+function recheck(key, refreshing) {
+  if (!refreshing) { rechecks.delete(key); return; }
+  const n = (rechecks.get(key) || 0) + 1;
+  if (n > 3) { rechecks.delete(key); return; }
+  rechecks.set(key, n);
+  const t = setTimeout(() => { if (!inflight.has(key)) run(key, { announce: true }).catch(() => {}); }, RECHECK_MS);
+  t?.unref?.();
+}
+
+// `announce`: tell the page when the answer differs (data restored from disk
+// always does), so the screen showing it can repaint.
+function run(key, { announce = false } = {}) {
   const job = jobs.get(key);
   if (!job || inflight.has(key)) return inflight.get(key);
-  const p = Promise.resolve().then(job.fetcher)
-    .then((data) => {
+  const before = store.get(key);
+  const p = Promise.resolve().then(() => job.fetcher({ etag: (before && before.etag) || null }))
+    .then((result) => {
       const at = Date.now();
       const prev = store.get(key);
-      store.set(key, { data, at });
       inflight.delete(key);
-      writePersisted(key, data, at);
-      if (prev && prev.fromDisk) {
-        let changed = true;
-        try { changed = JSON.stringify(prev.data) !== JSON.stringify(data); } catch { /* assume changed */ }
+      const tell = (prev && prev.fromDisk) || announce;
+      const v = result && result[VERSIONED];
+      if (v && result.notModified && prev) {
+        store.set(key, { data: prev.data, at, etag: prev.etag });
+        writeChecked(key, at, prev.etag);
+        if (tell) emit('acc:cache-fresh', { key, changed: false });
+        recheck(key, result.refreshing);
+        return prev.data;
+      }
+      if (v && result.notModified) throw new Error('Nothing saved to compare with');
+      const data = v ? result.data : result;
+      const etag = v ? result.etag : null;
+      const same = !!(etag && prev && prev.etag === etag); // the same version again
+      store.set(key, { data, at, etag });
+      if (same) writeChecked(key, at, etag); else writePersisted(key, data, at, etag);
+      if (tell) {
+        let changed = !same;
+        if (!same && prev && !(etag && prev.etag)) { try { changed = JSON.stringify(prev.data) !== JSON.stringify(data); } catch { /* assume changed */ } }
         emit('acc:cache-fresh', { key, changed });
       }
+      if (v) recheck(key, result.refreshing);
       return data;
     })
     .catch((err) => { inflight.delete(key); emit('acc:cache-fresh', { key, changed: false, error: true }); throw err; });
@@ -65,7 +110,7 @@ export async function cachedGet(key, fetcher, ttl = 300000) {
   if (!entry && !inflight.has(key)) {
     const rec = await readPersisted(key);
     if (rec && !store.has(key)) {
-      entry = { data: rec.data, at: rec.at, fromDisk: true };
+      entry = { data: rec.data, at: rec.at, etag: rec.etag || null, fromDisk: true };
       store.set(key, entry);
       emit('acc:cache-stale', { key, at: rec.at });
       run(key).catch(() => {}); // always revalidate data restored from disk
@@ -131,7 +176,7 @@ export async function cachedList(key, fetcher, ttl = 300000, label = 'Service') 
 
 export function invalidate(key) {
   store.delete(key);
-  if (persist && shouldPersist(key)) Promise.resolve().then(() => persist.del(pid(key))).catch(() => {});
+  if (persist && shouldPersist(key)) Promise.resolve().then(() => Promise.all([persist.del(pid(key)), persist.del(checkedId(key))])).catch(() => {});
 }
 
 // Persistent stale-while-revalidate cache for dashboard data that should survive

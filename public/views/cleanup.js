@@ -4,6 +4,7 @@
 // before anything is sent.
 import { h, mount, spinner, empty, toast, fmtBytes, fmtRelative, poster, openModal, closeModal } from '../lib/ui.js';
 import { cachedGet, invalidate } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { toastWithUndo } from '../lib/queueActions.js';
 import { cleanupSuggestions, totalSize } from '../lib/cleanup.js';
 
@@ -16,7 +17,7 @@ async function loadData(ctx) {
   const tau = ctx.state.services.find((s) => s.type === 'tautulli' && s.configured !== false);
   const libraries = await Promise.all(arrs.map(async (svc) => {
     const path = svc.type === 'sonarr' ? 'series' : 'movie';
-    try { return { svc, items: await cachedGet(`arr:${svc.key}:${path}`, () => ctx.api.arr(svc.key).get(path), 300000) || [] }; }
+    try { return { svc, items: await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(ctx.api, svc.key, path), 300000) || [] }; }
     catch { return { svc, items: [], error: true }; }
   }));
   let history = [];

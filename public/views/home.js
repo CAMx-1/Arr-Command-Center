@@ -18,6 +18,7 @@ import { hive, posterHexCard } from '../lib/hive.js';
 import { layoutHoneycomb } from '../lib/honeycomb.js';
 import { getSysmonPrefs, diskVisible } from '../lib/systemMonitor.js';
 import { persistentSWR, cachedGet } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { seerrRequestBadge } from '../lib/seerrStatus.js';
 import { createBookServiceClient } from '../lib/bookServices.js';
 import { setupNeeded, openSetupWizard } from '../lib/setupWizard.js';
@@ -1101,7 +1102,7 @@ async function hydrateCardStats(svc, ctx) {
         // Local-only mode counts the library it shares (and persists) with
         // the Sonarr/Radarr views and Search.
         libraryCount(ctx, svc, async () => {
-          const items = await cachedGet(`arr:${svc.key}:${path}`, () => arr.get(path), 300000);
+          const items = await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(api, svc.key, path), 300000);
           return Array.isArray(items) ? items.length : 0;
         }),
         arr.get('queue').catch(() => ({ records: [] })),

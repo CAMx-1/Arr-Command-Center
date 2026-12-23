@@ -2,7 +2,8 @@
 // call a secret URL on this server when something happens, so open pages
 // refresh and notifications go out straight away instead of on the next
 // poll. Each service has its own random token in the URL; nothing else is
-// trusted from the request, and the body is only used to name the event.
+// trusted from the request. The body names the event and, for the library
+// kept in memory, which item it's about; that item is then read from the app.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const NS = 'webhooks';
@@ -51,7 +52,7 @@ export function createWebhooks({ cfg, store, onEvent = () => {}, now = () => Dat
     const all = read();
     all[key] = { ...all[key], lastAt: new Date(now()).toISOString(), lastEvent: name, count: (Number((all[key] || {}).count) || 0) + 1 };
     write(all);
-    if (!isTest(name)) { try { onEvent({ key, svc, event: name }); } catch { /* never fail the sender */ } }
+    if (!isTest(name)) { try { onEvent({ key, svc, event: name, body: req.body }); } catch { /* never fail the sender */ } }
     res.json({ ok: true });
   }
 

@@ -1,6 +1,7 @@
 import { h, mount, spinner, empty, openModal, closeModal, fmtBytes, copyable, toast } from '../lib/ui.js';
 import { loadSubtitleStatus, bazarrServices } from '../lib/bazarrStatus.js';
 import { cachedGet } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { quickAddControls, seerrResolver, idResolver } from '../lib/quickAdd.js';
 import { openInArr } from '../app.js';
 import { openSeasonModal, openMovieRequestModal } from './overseerr.js';
@@ -55,7 +56,7 @@ async function findInLibrary(ctx, mediaType, { tmdbId, tvdbId }) {
   const arrs = (ctx.state.services || []).filter((s) => s.type === type && s.configured !== false);
   for (const svc of arrs) {
     try {
-      const items = await cachedGet(`arr:${svc.key}:${path}`, () => ctx.api.arr(svc.key).get(path), 300000);
+      const items = await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(ctx.api, svc.key, path), 300000);
       const hit = (items || []).find((it) => (tmdbId && it.tmdbId === tmdbId) || (tvdbId && it.tvdbId === tvdbId));
       if (hit) return { svc, item: hit };
     } catch { /* unreachable instance: keep looking */ }

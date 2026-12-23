@@ -870,7 +870,8 @@ own search.
 **Instant updates** (Settings → Services → Instant updates, admins) — Sonarr, Radarr, Lidarr,
 Readarr, Whisparr, Prowlarr, Seerr and Tautulli can call a secret webhook address when something
 happens, so open pages update and notifications go out at once instead of on the next check (up
-to a minute). **Add to …** creates the webhook in an *arr app (its Settings → Connect) with every
+to a minute), and the libraries kept in memory (below) take the change straight away.
+**Add to …** creates the webhook in an *arr app (its Settings → Connect) with every
 event it supports switched on. Seerr and Tautulli get short instructions, including the JSON body
 Tautulli needs. **New address** replaces the secret. Each app's row shows the last event received.
 SABnzbd (4.3 or newer) and qBittorrent can call it too, so downloads update the moment they're
@@ -1107,6 +1108,19 @@ list, update over Server-Sent Events (`/api/live/<service>`), and Home uses one 
 viewer and only signals visible changes; with Instant updates set up, a webhook from the app
 signals the change straight away. The iOS local-only mode keeps polling.
 
+**Libraries in memory** — the server keeps every series, movie, artist and author from Sonarr,
+Radarr, Whisparr, Lidarr and Readarr (Chaptarr) in memory, read once when it starts. Pages get a
+library at once instead of waiting for the app to build it, and the Overview's counts come from
+the same copy. Each device keeps its own copy and only asks whether it changed; when it hasn't,
+the answer is a few hundred bytes instead of the list (`ETag` / `304 Not Modified`). The copy
+stays current from Instant updates (an import, rename, add or delete reads just that item again)
+and from changes made in Arr Command Center. Edits made in an app's own pages send no webhook,
+so while Arr Command Center is in use each library is read again every 30 minutes, or every 5
+minutes for an app without Instant updates. After an hour with nobody using it, the next visit
+starts a fresh read. The copy takes about as much memory as the lists (about 4 KB per Radarr
+movie), and reading them raises the server's memory use further: about 60 MB in all for 1,500
+movies and 260 series.
+
 **Fast start** — a cold start downloads the Overview's code, about 30% of the app; the other
 screens load in the background, only for the apps you have, or when you open them. Background
 refreshes (status, notifications, the Overview, libraries) pause while the page is hidden and
@@ -1329,6 +1343,7 @@ arr-command-center/
 │   ├── store.js              # JSON data store (custom links, login log, Plex token)
 │   ├── poller.js, push.js    # background poller + Web Push notifications
 │   ├── operations.js, automation.js
+│   ├── libraryStore.js       # every *arr library kept in memory, versioned (ETag)
 │   └── mock/mockServices.js  # bundled fake services for `npm run demo`
 ├── public/
 │   ├── index.html, styles.css, app.js, sw.js, manifest.webmanifest

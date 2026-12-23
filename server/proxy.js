@@ -1131,7 +1131,7 @@ export function hasDotSegment(subPath) {
 
 // `authorize(req, svc, subPath)` may reject a request before it is forwarded;
 // it returns null to allow, or { status, error } to refuse (roles).
-export function createProxyRouter(cfg, { authorize, upstreamHeaders, onWrite } = {}) {
+export function createProxyRouter(cfg, { authorize, upstreamHeaders, onWrite, serveRead } = {}) {
   const router = express.Router();
   // After a change the service accepted (anything but a read), e.g. so
   // cached counts can be dropped. Never affects the reply.
@@ -1177,6 +1177,8 @@ export function createProxyRouter(cfg, { authorize, upstreamHeaders, onWrite } =
     // shared reverse proxy, carrying Sonarr's injected credentials with it.
     if (hasDotSegment(subPath)) return res.status(400).json({ error: 'Invalid path' });
     if (refused(req, res, svc, subPath)) return;
+    // Some reads are answered without asking the app (whole libraries kept in memory).
+    if (serveRead && req.method === 'GET' && await serveRead(req, res, req.params.service, svc, subPath)) return;
     if (!(await addHeaders(req, res, svc, subPath))) return;
     await forward(svc, req.params.service, subPath, req, res);
     wrote(req, res, req.params.service, svc, subPath);

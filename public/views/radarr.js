@@ -13,6 +13,7 @@ import { isLocalMode } from '../lib/connections.js';
 import { hive, virtualHive, posterHexCard, pagedLibrary } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
 import { cachedGet, cachedList, invalidate } from '../lib/cache.js';
+import { libraryFetcher } from '../lib/arrLibrary.js';
 import { queueActions, removeWithUndo } from '../lib/queueActions.js';
 import { openLookupModal } from '../lib/lookupSearch.js';
 import { libraryFilter } from '../lib/libraryFilter.js';
@@ -85,7 +86,7 @@ function calRow(m, when) {
 async function tabMovies(root, arr, ctx) {
   mount(root, skeletonList());
   try {
-    const movies = [...await cachedList(`arr:${ctx.service.key}:movie`, () => arr.get('movie'), 300000, 'Radarr movies')];
+    const movies = [...await cachedList(`arr:${ctx.service.key}:movie`, libraryFetcher(ctx.api, ctx.service.key, 'movie'), 300000, 'Radarr movies')];
     movies.sort((a, b) => a.title.localeCompare(b.title));
     if (!movies.length) return mount(root, empty('', 'No movies yet', 'Add a movie to get started', { label: '+ Add movie', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);
