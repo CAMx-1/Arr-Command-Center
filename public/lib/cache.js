@@ -7,6 +7,13 @@ import { pageHidden } from './visibility.js';
 const store = new Map();     // key -> { data, at, etag }
 const inflight = new Map();  // key -> Promise
 const jobs = new Map();      // key -> { fetcher, ttl }
+// Keys dropped with invalidate() since they were last fetched. Their saved
+// copy is out of date and is being deleted, so it's never read back: a read
+// right after an add or delete could otherwise get the copy from before it.
+// A request already on its way when a key is dropped may answer from before
+// the change too: its callers still get that answer, but it isn't kept.
+const dropped = new Set();
+const drops = new Map(); // key -> times dropped
 
 // ---- Persistent layer (survives relaunches) ----
 // Large, slow-changing lists (Sonarr/Radarr libraries, profiles, root folders,
@@ -71,13 +78,16 @@ function run(key, { announce = false } = {}) {
   const job = jobs.get(key);
   if (!job || inflight.has(key)) return inflight.get(key);
   const before = store.get(key);
+  const gen = drops.get(key) || 0;
   const p = Promise.resolve().then(() => job.fetcher({ etag: (before && before.etag) || null }))
     .then((result) => {
       const at = Date.now();
-      const prev = store.get(key);
-      inflight.delete(key);
-      const tell = (prev && prev.fromDisk) || announce;
+      if (inflight.get(key) === p) inflight.delete(key);
       const v = result && result[VERSIONED];
+      if ((drops.get(key) || 0) !== gen) return v ? (result.notModified ? before && before.data : result.data) : result;
+      const prev = store.get(key);
+      dropped.delete(key);
+      const tell = (prev && prev.fromDisk) || announce;
       if (v && result.notModified && prev) {
         store.set(key, { data: prev.data, at, etag: prev.etag });
         writeChecked(key, at, prev.etag);
@@ -99,7 +109,7 @@ function run(key, { announce = false } = {}) {
       if (v) recheck(key, result.refreshing);
       return data;
     })
-    .catch((err) => { inflight.delete(key); emit('acc:cache-fresh', { key, changed: false, error: true }); throw err; });
+    .catch((err) => { if (inflight.get(key) === p) inflight.delete(key); emit('acc:cache-fresh', { key, changed: false, error: true }); throw err; });
   inflight.set(key, p);
   return p;
 }
@@ -107,7 +117,7 @@ function run(key, { announce = false } = {}) {
 export async function cachedGet(key, fetcher, ttl = 300000) {
   jobs.set(key, { fetcher, ttl }); // (re)register for background refresh
   let entry = store.get(key);
-  if (!entry && !inflight.has(key)) {
+  if (!entry && !inflight.has(key) && !dropped.has(key)) {
     const rec = await readPersisted(key);
     if (rec && !store.has(key)) {
       entry = { data: rec.data, at: rec.at, etag: rec.etag || null, fromDisk: true };
@@ -176,6 +186,9 @@ export async function cachedList(key, fetcher, ttl = 300000, label = 'Service') 
 
 export function invalidate(key) {
   store.delete(key);
+  inflight.delete(key);
+  dropped.add(key);
+  drops.set(key, (drops.get(key) || 0) + 1);
   if (persist && shouldPersist(key)) Promise.resolve().then(() => Promise.all([persist.del(pid(key)), persist.del(checkedId(key))])).catch(() => {});
 }
 
