@@ -9,7 +9,7 @@ import { layoutHoneycomb, HEX_STEP } from './honeycomb.js';
 import { compactTable } from './tableView.js';
 import { pageOverride } from './viewMode.js';
 import { roleAllows } from './roleUi.js';
-import { invalidate } from './cache.js';
+import { invalidateLibrary } from './arrLibrary.js';
 import { buildAddPayload, getAddDefaults, setAddDefaults, initialAddChoices } from './addDefaults.js';
 import { arrInstances, instanceOptions } from './quickAdd.js';
 import { openSeasonModal, openMovieRequestModal } from '../views/overseerr.js';
@@ -363,7 +363,7 @@ export async function requestCollection(ctx, coll, status) {
         if (cell) { cell.className = 'dc-request-state bad'; mount(cell, e.message.slice(0, 80)); }
       }
     }
-    if (target) invalidate(`arr:${target.svc.key}:movie`);
+    if (target) invalidateLibrary(target.svc.key, 'movie');
     if (ok) marksChanged();
     toast(`${viaSeerr ? 'Requested' : 'Added'} ${ok} of ${chosen.length} from ${coll.name}`, ok === chosen.length ? 'success' : 'warn', 6000);
     mount(go, 'Done'); go.disabled = false; go.onclick = () => openCollection(ctx, coll.id);

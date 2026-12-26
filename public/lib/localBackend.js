@@ -272,6 +272,7 @@ export function classifyLocalPath(pathname) {
     || pathname.startsWith('/api/digest')
     || pathname.startsWith('/api/bot')
     || pathname.startsWith('/api/library-count/')
+    || pathname.startsWith('/api/library/')
     || pathname === '/api/live' || pathname.startsWith('/api/live/')) return 'server-only';
   return 'passthrough';
 }

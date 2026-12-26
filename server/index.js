@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, publicConfig, localFallbackConfig, ALLOWED_SERVICE_TYPES, saveServiceToDisk, removeServiceFromDisk, configWritable, createServiceWriter, isInsecureExposure, buildServiceUpdate } from './config.js';
 import { createProxyRouter, pingService, serviceRequest, serviceGet, liveClientFetch, qbitApi } from './proxy.js';
 import { createLibraryCounts, libraryListPath, changesLibrary } from './libraryCounts.js';
-import { createLibraryStore, serveStoredList } from './libraryStore.js';
+import { createLibraryStore, serveStoredList, serveStoredGrid, storedListPath, hasGrid } from './libraryStore.js';
 import { startMockServices, MOCK_PORTS } from './mock/mockServices.js';
 import { MOCK_TMDB_KEY } from './mock/tmdbMock.js';
 import { createPlexAuth } from './plexAuth.js';
@@ -525,6 +525,19 @@ app.get('/api/library-count/:service', async (req, res) => {
     if (!counted) throw new Error('Could not read the library');
     res.json(counted);
   } catch (e) { res.status(502).json({ error: (e && e.message) || 'Could not read the library', service: svc.label || key }); }
+});
+
+// The Sonarr/Radarr library screens' list: what the grid, list and table
+// show of each series or movie, about a tenth of the whole list
+// (libraryStore.js GRID), from memory, with a version for "not modified".
+app.get('/api/library/:service/grid', async (req, res) => {
+  const key = req.params.service;
+  const svc = cfg.services[key];
+  const listPath = svc && storedListPath(svc.type);
+  if (!svc || svc.enabled === false || !svc.baseUrl || !listPath || !hasGrid(svc.type)) return res.status(404).json({ error: 'No library list for this service' });
+  const denial = roleGuard.read(req, { ...svc, key }, listPath);
+  if (denial) return res.status(denial.status || 403).json({ error: denial.error });
+  if (!(await serveStoredGrid(libraries, req, res, key))) res.status(502).json({ error: 'Could not read the library', service: svc.label || key });
 });
 
 // Normalized cross-service action inbox and chronological activity feed.

@@ -1,7 +1,7 @@
 import { h, mount, spinner, empty, openModal, closeModal, fmtBytes, copyable, toast } from '../lib/ui.js';
 import { loadSubtitleStatus, bazarrServices } from '../lib/bazarrStatus.js';
 import { cachedGet } from '../lib/cache.js';
-import { libraryFetcher } from '../lib/arrLibrary.js';
+import { gridFetcher, gridKey } from '../lib/arrLibrary.js';
 import { quickAddControls, seerrResolver, idResolver } from '../lib/quickAdd.js';
 import { openInArr } from '../app.js';
 import { openSeasonModal, openMovieRequestModal } from './overseerr.js';
@@ -18,7 +18,9 @@ function findMetadataProvider(ctx) {
 }
 
 // Open a details popout for a movie/show.
-//   opts: { mediaType: 'movie'|'tv', tmdbId, fallback: { title, year, overview, genres, rating, posterUrl }, discover }
+//   opts: { mediaType: 'movie'|'tv', tmdbId, fallback: { title, year, overview, genres, rating, posterUrl }, discover, details }
+// `details`: reads the library item in full, for its overview and genres
+// when neither Seerr nor TMDB has the title (library screens list less).
 // `discover` (from the Discover page) reads the details through
 // /api/discover, which also brings "More like this". Elsewhere Seerr is
 // asked first, then Discover's TMDB key if there's no Seerr.
@@ -38,8 +40,13 @@ export async function openDetailModal(ctx, opts) {
     } catch { /* fall back below */ }
   }
   if (!data && tmdbId && !provider) data = await fromDiscover();
+  let shown = fallback;
+  if (!data && typeof opts.details === 'function' && !(fallback.overview && fallback.genres)) {
+    const full = await Promise.resolve().then(opts.details).catch(() => null);
+    if (full) shown = { ...fallback, overview: fallback.overview || full.overview, genres: fallback.genres || full.genres };
+  }
   if (!body.isConnected) return;
-  renderDetail(body, data, fallback, mediaType, !!(provider || data));
+  renderDetail(body, data, shown, mediaType, !!(provider || data));
   hydrateDiscoverExtras(body, ctx, data);
   // Library status + Add/Request actions load after the details so the popup
   // never waits on Sonarr/Radarr.
@@ -49,14 +56,15 @@ export async function openDetailModal(ctx, opts) {
   if (extra && provider && tmdbId) hydrateRatingsAndProviders(extra, ctx, provider, mediaType, tmdbId, data).catch(() => mount(extra));
 }
 
-// Find the title in any configured Sonarr/Radarr library (same cache as Search).
+// Find the title in any configured Sonarr/Radarr library (the library
+// screens' copy: it has the ids and titles, and is a tenth of the size).
 async function findInLibrary(ctx, mediaType, { tmdbId, tvdbId }) {
   const type = mediaType === 'tv' ? 'sonarr' : 'radarr';
   const path = mediaType === 'tv' ? 'series' : 'movie';
   const arrs = (ctx.state.services || []).filter((s) => s.type === type && s.configured !== false);
   for (const svc of arrs) {
     try {
-      const items = await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(ctx.api, svc.key, path), 300000);
+      const items = await cachedGet(gridKey(svc.key, path), gridFetcher(ctx.api, svc.key, path), 300000);
       const hit = (items || []).find((it) => (tmdbId && it.tmdbId === tmdbId) || (tvdbId && it.tvdbId === tvdbId));
       if (hit) return { svc, item: hit };
     } catch { /* unreachable instance: keep looking */ }

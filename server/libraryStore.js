@@ -20,15 +20,43 @@
 import { createHash } from 'node:crypto';
 import { secretsFor, redactString } from './redact.js';
 
+// What the Sonarr and Radarr library screens show of each item (the grid,
+// list and table, their filters, sorting, bulk select and compare): about a
+// tenth of the whole list. Whatever opens an item (details, file info,
+// seasons, edit) reads that item in full (public/lib/arrLibrary.js).
+const poster = (images) => {
+  const p = (images || []).find((i) => i && i.coverType === 'poster');
+  return p ? [{ coverType: 'poster', remoteUrl: p.remoteUrl, url: p.url }] : [];
+};
+const rating = (r) => {
+  const v = r && ((r.tmdb && r.tmdb.value) || (r.imdb && r.imdb.value) || r.value);
+  return v ? { value: v } : {};
+};
+export const GRID = {
+  series: (s) => {
+    const st = s.statistics || {};
+    return {
+      id: s.id, title: s.title, year: s.year, tmdbId: s.tmdbId, tvdbId: s.tvdbId, status: s.status, monitored: s.monitored,
+      network: s.network, path: s.path, ratings: rating(s.ratings), images: poster(s.images),
+      statistics: { episodeFileCount: st.episodeFileCount, episodeCount: st.episodeCount, totalEpisodeCount: st.totalEpisodeCount, sizeOnDisk: st.sizeOnDisk, percentOfEpisodes: st.percentOfEpisodes },
+    };
+  },
+  movie: (m) => ({
+    id: m.id, title: m.title, year: m.year, tmdbId: m.tmdbId, status: m.status, hasFile: m.hasFile, monitored: m.monitored,
+    runtime: m.runtime, sizeOnDisk: m.sizeOnDisk, studio: m.studio, path: m.path, ratings: rating(m.ratings), images: poster(m.images),
+  }),
+};
+
 const KINDS = {
-  sonarr: { path: 'api/v3/series', ref: 'series' },
-  whisparr: { path: 'api/v3/series', ref: 'series' },
-  radarr: { path: 'api/v3/movie', ref: 'movie' },
+  sonarr: { path: 'api/v3/series', ref: 'series', grid: GRID.series },
+  whisparr: { path: 'api/v3/series', ref: 'series', grid: GRID.series },
+  radarr: { path: 'api/v3/movie', ref: 'movie', grid: GRID.movie },
   lidarr: { path: 'api/v1/artist', ref: 'artist' },
   readarr: { path: 'api/v1/author', ref: 'author' },
 };
 
 export const storedListPath = (type) => (KINDS[type] ? KINDS[type].path : null);
+export const hasGrid = (type) => !!(KINDS[type] && KINDS[type].grid);
 
 // What a webhook says changed: the item to read again, or `full` when it
 // names none. Only the item's id is taken from the body. The item itself is
@@ -96,7 +124,7 @@ export function createLibraryStore({
   function lib(key) {
     let l = libs.get(key);
     if (!l) {
-      l = { key, items: new Map(), hashes: new Map(), order: null, version: null, loaded: false, readAt: 0, usedAt: 0, failures: 0, retryAt: 0, chain: Promise.resolve(), full: null, running: null, pending: new Map(), timer: null, urgent: new Set() };
+      l = { key, items: new Map(), hashes: new Map(), grids: new Map(), gridHashes: new Map(), order: null, version: null, gridVersion: null, loaded: false, readAt: 0, usedAt: 0, failures: 0, retryAt: 0, chain: Promise.resolve(), full: null, running: null, pending: new Map(), timer: null, urgent: new Set() };
       libs.set(key, l);
     }
     return l;
@@ -113,25 +141,38 @@ export function createLibraryStore({
     if (!l.order) l.order = [...l.items.keys()].sort((a, b) => a - b);
     return l.order;
   }
+  // The versions of the whole list and of the screens' grid: a grid copy
+  // stays current while only fields the grid doesn't have change.
   function stamp(l) {
-    const h = createHash('sha1');
-    for (const id of order(l)) h.update(`${id}:${l.hashes.get(id)}\n`);
+    const full = createHash('sha1'); const grid = createHash('sha1');
+    for (const id of order(l)) {
+      full.update(`${id}:${l.hashes.get(id)}\n`);
+      if (l.gridHashes.has(id)) grid.update(`${id}:${l.gridHashes.get(id)}\n`);
+    }
     const before = l.version;
-    l.version = `"lib-${h.digest('hex').slice(0, 20)}"`;
+    l.version = `"lib-${full.digest('hex').slice(0, 20)}"`;
+    l.gridVersion = l.gridHashes.size ? `"grid-${grid.digest('hex').slice(0, 20)}"` : null;
     return before !== l.version;
   }
-  function put(l, item, secrets = []) {
+  function put(l, item, secrets = [], grid = null) {
     const id = Number(item && item.id);
     if (!Number.isSafeInteger(id) || id <= 0) return false;
     const text = redactString(JSON.stringify(item), secrets);
     if (!l.items.has(id)) l.order = null;
     l.items.set(id, text);
     l.hashes.set(id, hash(text));
+    if (grid) {
+      const small = redactString(JSON.stringify(grid(item)), secrets);
+      l.grids.set(id, small);
+      l.gridHashes.set(id, hash(small));
+    }
     return true;
   }
   function drop(l, id) {
     if (!l.items.delete(id)) return false;
     l.hashes.delete(id);
+    l.grids.delete(id);
+    l.gridHashes.delete(id);
     l.order = null;
     return true;
   }
@@ -148,10 +189,10 @@ export function createLibraryStore({
         if (!svc) throw new Error('Not a library app');
         const list = await get(svc, KINDS[svc.type].path, { timeout: 60000 });
         if (!Array.isArray(list)) throw new Error('The app didn’t send a list');
-        const into = { items: new Map(), hashes: new Map(), order: null };
+        const into = { items: new Map(), hashes: new Map(), grids: new Map(), gridHashes: new Map(), order: null };
         const secrets = secretsFor(svc);
-        for (const item of list) put(into, item, secrets);
-        l.items = into.items; l.hashes = into.hashes; l.order = null;
+        for (const item of list) put(into, item, secrets, KINDS[svc.type].grid);
+        l.items = into.items; l.hashes = into.hashes; l.grids = into.grids; l.gridHashes = into.gridHashes; l.order = null;
         const changed = stamp(l) || !l.loaded;
         l.loaded = true; l.readAt = now(); l.failures = 0; l.retryAt = 0;
         if (changed) log(`[library] ${l.key}: ${l.items.size} items`);
@@ -181,7 +222,7 @@ export function createLibraryStore({
       for (const [id, action] of batch) {
         if (action === 'remove') { drop(l, id); continue; }
         try {
-          put(l, await get(svc, `${KINDS[svc.type].path}/${id}`, { timeout: 15000 }), secrets);
+          put(l, await get(svc, `${KINDS[svc.type].path}/${id}`, { timeout: 15000 }), secrets, KINDS[svc.type].grid);
         } catch (e) {
           if (e && e.status === 404) drop(l, id);
           else readAll(l).catch(() => {}); // couldn't read it: read everything instead
@@ -208,7 +249,8 @@ export function createLibraryStore({
   // The copy for a page, or null when there isn't one (the proxy then asks
   // the app as before): { etag, count, readAt, refreshing } plus `body` (the
   // list's JSON), or `notModified` when `ifNoneMatch` names this version.
-  async function read(key, { ifNoneMatch = null, body = true } = {}) {
+  // view 'grid': the screens' smaller list, with its own version.
+  async function read(key, { ifNoneMatch = null, body = true, view = 'full' } = {}) {
     const svc = svcOf(key);
     if (!svc) return null;
     const l = lib(key);
@@ -221,9 +263,12 @@ export function createLibraryStore({
     let refreshing = reading(l);
     if (!refreshing && stale(l) && now() >= l.retryAt) { readAll(l).catch(() => {}); refreshing = true; }
     // Version and body together, with nothing in between that could change them.
-    const copy = { etag: l.version, count: l.items.size, readAt: l.readAt, refreshing };
+    const grid = view === 'grid';
+    if (grid && !l.gridVersion && l.items.size) return null; // this app has no grid
+    const texts = grid ? l.grids : l.items;
+    const copy = { etag: grid ? l.gridVersion || '"grid-empty"' : l.version, count: l.items.size, readAt: l.readAt, refreshing };
     if (etagMatches(ifNoneMatch, copy.etag)) return { ...copy, notModified: true };
-    return body ? { ...copy, body: `[${order(l).map((id) => l.items.get(id)).join(',')}]` } : copy;
+    return body ? { ...copy, body: `[${order(l).map((id) => texts.get(id)).join(',')}]` } : copy;
   }
 
   async function count(key) {
@@ -288,7 +333,13 @@ export function createLibraryStore({
     });
   }
 
-  return { read, count, event, wrote, forget, tick, start, stop, stats, supports: (type) => !!KINDS[type] };
+  return { read, count, event, wrote, forget, tick, start, stop, stats, supports: (type) => !!KINDS[type], hasGrid };
+}
+
+function sendCopy(res, copy) {
+  res.set({ ETag: copy.etag, 'Cache-Control': 'private, no-store', 'X-ACC-Library': copy.refreshing ? 'memory; refreshing' : 'memory' });
+  if (copy.notModified) return res.status(304).end();
+  return res.status(200).type('application/json').send(copy.body);
 }
 
 // The proxy's GET of a whole list (no query), answered from memory. Returns
@@ -300,8 +351,16 @@ export async function serveStoredList(store, req, res, key, svc, subPath) {
   let copy;
   try { copy = await store.read(key, { ifNoneMatch: req.headers['if-none-match'] || null }); } catch { return false; }
   if (!copy) return false;
-  res.set({ ETag: copy.etag, 'Cache-Control': 'private, no-store', 'X-ACC-Library': copy.refreshing ? 'memory; refreshing' : 'memory' });
-  if (copy.notModified) { res.status(304).end(); return true; }
-  res.status(200).type('application/json').send(copy.body);
+  sendCopy(res, copy);
+  return true;
+}
+
+// GET /api/library/<service>/grid: the library screens' list from memory.
+// Returns false when there's no copy to give (the caller answers 502).
+export async function serveStoredGrid(store, req, res, key) {
+  let copy;
+  try { copy = await store.read(key, { ifNoneMatch: req.headers['if-none-match'] || null, view: 'grid' }); } catch { return false; }
+  if (!copy) return false;
+  sendCopy(res, copy);
   return true;
 }

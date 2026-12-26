@@ -12,8 +12,8 @@ import { roleAllows } from '../lib/roleUi.js';
 import { isLocalMode } from '../lib/connections.js';
 import { hive, virtualHive, posterHexCard, pagedLibrary } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
-import { cachedGet, cachedList, invalidate } from '../lib/cache.js';
-import { libraryFetcher } from '../lib/arrLibrary.js';
+import { cachedGet, cachedList } from '../lib/cache.js';
+import { gridFetcher, gridKey, invalidateLibrary, libraryKeys, withFullItem } from '../lib/arrLibrary.js';
 import { queueActions, removeWithUndo } from '../lib/queueActions.js';
 import { openLookupModal } from '../lib/lookupSearch.js';
 import { libraryFilter } from '../lib/libraryFilter.js';
@@ -54,7 +54,8 @@ export async function renderSonarr(root, ctx) {
 async function tabSeries(root, arr, ctx) {
   mount(root, skeletonList());
   try {
-    const series = [...await cachedList(`arr:${ctx.service.key}:series`, libraryFetcher(ctx.api, ctx.service.key, 'series'), 300000, 'Sonarr series')];
+    // The screen's list: what the grid, list and table show (lib/arrLibrary.js).
+    const series = [...await cachedList(gridKey(ctx.service.key, 'series'), gridFetcher(ctx.api, ctx.service.key, 'series'), 300000, 'Sonarr series')];
     series.sort((a, b) => a.title.localeCompare(b.title));
     if (!series.length) return mount(root, empty('', 'No series yet', 'Add a series to get started', { label: '+ Add series', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);
@@ -76,7 +77,7 @@ async function tabSeries(root, arr, ctx) {
     const updateCompare = () => mount(compareWrap, comparisonBar(selected, { title: 'Compare series', fields, onClear: () => { selected.clear(); persistSel(); renderList(filteredItems); updateCompare(); } }));
     const openInfo = (s) => {
       const img = (s.images || []).find((i) => i.coverType === 'poster');
-      openDetailModal(ctx, { mediaType: 'tv', tmdbId: s.tmdbId, fallback: { title: s.title, year: s.year, overview: s.overview, genres: s.genres, rating: s.ratings?.value, posterUrl: img && (img.remoteUrl || img.url) } });
+      openDetailModal(ctx, { mediaType: 'tv', tmdbId: s.tmdbId, details: () => arr.get(`series/${s.id}`), fallback: { title: s.title, year: s.year, overview: s.overview, genres: s.genres, rating: s.ratings?.value, posterUrl: img && (img.remoteUrl || img.url) } });
     };
     const columns = [
       { key: 'title', label: 'Title', value: (s) => s.title },
@@ -107,7 +108,7 @@ async function tabSeries(root, arr, ctx) {
       }),
       savedViewsControl(ctx),
       h('button', { class: 'btn sm', title: 'Bulk select', onclick: () => bulkLibrary(root, {
-        items: series, filteredItems, kind: 'series', arr, invalidateKey: `arr:${ctx.service.key}:series`,
+        items: series, filteredItems, kind: 'series', arr, invalidateKey: libraryKeys(ctx.service.key, 'series'),
         mode, columns, sortKey, direction, scope: ctx.service.key, initialSelectedIds: [...selected.keys()],
         onExit: () => tabSeries(root, arr, ctx),
       }) }, '☑ Select'),
@@ -126,13 +127,13 @@ function seriesHex(s, arr, ctx) {
   const rating = s.ratings && s.ratings.value;
   const actions = actionGroup([
     { label: 'Info', title: 'Storage & file info', onClick: () => openArrFileInfo(ctx.service.label, true, s, arr, ctx) },
-    { label: 'Seasons', title: 'Seasons & episodes', onClick: () => openSeasonBrowser(arr, ctx, s) },
-    { label: 'Search', title: 'Interactive search', primary: true, onClick: () => openInteractive(ctx, arr, s) },
+    { label: 'Seasons', title: 'Seasons & episodes', onClick: () => withFullItem(arr, 'series', s, (full) => openSeasonBrowser(arr, ctx, full)) },
+    { label: 'Search', title: 'Interactive search', primary: true, onClick: () => withFullItem(arr, 'series', s, (full) => openInteractive(ctx, arr, full)) },
     { label: 'Auto', title: 'Automatic search', onClick: async () => {
       try { await arr.post('command', { name: 'SeriesSearch', seriesId: s.id }); toast(`Searching for ${s.title}`, 'success'); }
       catch (e2) { toast(e2.message, 'error'); }
     } },
-    { label: 'Edit', title: 'Edit / delete', onClick: () => openEditSeries(arr, ctx, s) },
+    { label: 'Edit', title: 'Edit / delete', onClick: () => withFullItem(arr, 'series', s, (full) => openEditSeries(arr, ctx, full)) },
   ], { sheetTitle: s.title });
   return posterHexCard({
     posterUrl: url,
@@ -144,7 +145,7 @@ function seriesHex(s, arr, ctx) {
     progress: stats.episodeCount ? (stats.percentOfEpisodes ?? 0) : null,
     actions,
     onClick: () => openDetailModal(ctx, {
-      mediaType: 'tv', tmdbId: s.tmdbId,
+      mediaType: 'tv', tmdbId: s.tmdbId, details: () => arr.get(`series/${s.id}`),
       fallback: { title: s.title, year: s.year, overview: s.overview, genres: s.genres, rating, posterUrl: url },
     }),
   });
@@ -155,7 +156,7 @@ function seriesRow(s, arr, ctx) {
   const img = (s.images || []).find((i) => i.coverType === 'poster');
   const rating = s.ratings && s.ratings.value;
   const openInfo = () => openDetailModal(ctx, {
-    mediaType: 'tv', tmdbId: s.tmdbId,
+    mediaType: 'tv', tmdbId: s.tmdbId, details: () => arr.get(`series/${s.id}`),
     fallback: { title: s.title, year: s.year, overview: s.overview, genres: s.genres, rating, posterUrl: img && (img.remoteUrl || img.url) },
   });
   return h('div', { class: 'row clickable', onclick: openInfo },
@@ -173,13 +174,13 @@ function seriesRow(s, arr, ctx) {
     ),
     actionGroup([
       { label: 'Info', title: 'Storage & file info', onClick: () => openArrFileInfo(ctx.service.label, true, s, arr, ctx) },
-      { label: 'Seasons', title: 'Seasons & episodes', onClick: () => openSeasonBrowser(arr, ctx, s) },
-      { label: 'Interactive', title: 'Interactive search', primary: true, onClick: () => openInteractive(ctx, arr, s) },
+      { label: 'Seasons', title: 'Seasons & episodes', onClick: () => withFullItem(arr, 'series', s, (full) => openSeasonBrowser(arr, ctx, full)) },
+      { label: 'Interactive', title: 'Interactive search', primary: true, onClick: () => withFullItem(arr, 'series', s, (full) => openInteractive(ctx, arr, full)) },
       { label: 'Auto', title: 'Automatic search', onClick: async () => {
         try { await arr.post('command', { name: 'SeriesSearch', seriesId: s.id }); toast(`Searching for ${s.title}`, 'success'); }
         catch (e2) { toast(e2.message, 'error'); }
       } },
-      { label: 'Edit', title: 'Edit / delete', onClick: () => openEditSeries(arr, ctx, s) },
+      { label: 'Edit', title: 'Edit / delete', onClick: () => withFullItem(arr, 'series', s, (full) => openEditSeries(arr, ctx, full)) },
     ], { sheetTitle: s.title }),
   );
 }
@@ -441,7 +442,7 @@ async function confirmAdd(r, arr, ctx) {
       monitored: monitorChk.checked,
       addOptions: { searchForMissingEpisodes: searchChk.checked },
     };
-    try { await arr.post('series', payload); setAddDefaults(ctx.service.key, { qualityProfileId: payload.qualityProfileId, rootFolderPath: payload.rootFolderPath, monitored: monitorChk.checked, searchOnAdd: searchChk.checked }); invalidate(`arr:${ctx.service.key}:series`); toast(`Added ${r.title}`, 'success'); closeModal(); ctx.reload(); }
+    try { await arr.post('series', payload); setAddDefaults(ctx.service.key, { qualityProfileId: payload.qualityProfileId, rootFolderPath: payload.rootFolderPath, monitored: monitorChk.checked, searchOnAdd: searchChk.checked }); invalidateLibrary(ctx.service.key, 'series'); toast(`Added ${r.title}`, 'success'); closeModal(); ctx.reload(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -480,7 +481,7 @@ async function openEditSeries(arr, ctx, s) {
     const payload = { ...s, monitored: monitorChk.checked, qualityProfileId: Number(profileSel.value) || s.qualityProfileId, tags: tagIds };
     try {
       await arr.put(`series/${s.id}`, payload);
-      invalidate(`arr:${ctx.service.key}:series`);
+      invalidateLibrary(ctx.service.key, 'series');
       toast(`Saved ${s.title}`, 'success'); closeModal(); ctx.reload();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -490,7 +491,7 @@ async function openEditSeries(arr, ctx, s) {
     onConfirm: async () => {
       try {
         await arr.del(`series/${s.id}?deleteFiles=${deleteFilesChk.checked}&addImportListExclusion=false`);
-        invalidate(`arr:${ctx.service.key}:series`);
+        invalidateLibrary(ctx.service.key, 'series');
         toast(`Removed ${s.title}`, 'success'); closeModal(); ctx.reload();
       } catch (e) { toast(e.message, 'error'); }
     },

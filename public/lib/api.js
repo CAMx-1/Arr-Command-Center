@@ -100,16 +100,19 @@ export const api = {
     return parse(await send(`/api/proxy/${service}/${clean}`, opts));
   },
 
-  // A whole library the server keeps in memory (server/libraryStore.js):
-  // sends the version the caller has and gets { notModified: true } back when
-  // it's still current, else { data, etag }. `refreshing`: the server is
-  // reading it again, so it's worth asking once more shortly.
-  async proxyVersioned(service, path, etag = null) {
-    const clean = path.replace(/^\/+/, '');
-    const res = await send(`/api/proxy/${service}/${clean}`, etag ? { headers: { 'if-none-match': etag } } : {});
+  // A library the server keeps in memory (server/libraryStore.js): sends the
+  // version the caller has and gets { notModified: true } back when it's
+  // still current, else { data, etag }. `refreshing`: the server is reading
+  // it again, so it's worth asking once more shortly.
+  async getVersioned(url, etag = null) {
+    const res = await send(url, etag ? { headers: { 'if-none-match': etag } } : {});
     const refreshing = /refreshing/.test(res.headers.get('x-acc-library') || '');
     if (res.status === 304) return { notModified: true, etag, refreshing };
     return { data: await parse(res), etag: res.headers.get('etag'), refreshing };
+  },
+  // The same for a whole list through the proxy.
+  async proxyVersioned(service, path, etag = null) {
+    return this.getVersioned(`/api/proxy/${service}/${path.replace(/^\/+/, '')}`, etag);
   },
 
   // Proxied POST with an application/x-www-form-urlencoded body (qBittorrent).

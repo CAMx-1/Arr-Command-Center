@@ -21,7 +21,7 @@ const drops = new Map(); // key -> times dropped
 // signed-in user. A cold launch serves them instantly and refreshes in the
 // background; `acc:cache-fresh` fires when the refreshed data differs, so the
 // current view can repaint.
-const PERSIST_RE = /^(arr:[^:]+:(series|movie|qualityprofile|rootfolder)|seerr:service:.+|bazarr:[^:]+:profiles)$/;
+const PERSIST_RE = /^(arr:[^:]+:(series|movie|series-grid|movie-grid|qualityprofile|rootfolder)|seerr:service:.+|bazarr:[^:]+:profiles)$/;
 const PERSIST_MAX_AGE = 7 * 86400000;
 let persist = null;          // { get(id), set(id, rec), del(id), clear() }
 let scope = '';

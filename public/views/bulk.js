@@ -28,10 +28,11 @@ const SEARCH_CONCURRENCY = 4;
 
 export function bulkLibrary(root, opts) {
   const {
-    items, kind, arr, onExit, invalidateKey,
+    items, kind, arr, onExit, invalidateKey, // one cache key, or a list
     mode = 'list', columns = [], sortKey = 'title', direction = 'asc',
     filteredItems = items, scope, initialSelectedIds,
   } = opts;
+  const dropCached = () => { for (const key of [].concat(invalidateKey || [])) invalidate(key); };
   const isSeries = kind === 'series';
   const noun = isSeries ? 'series' : 'movie';
   const tableMode = mode === 'table' && columns.length > 0;
@@ -88,7 +89,7 @@ export function bulkLibrary(root, opts) {
   const doAction = async (fn, label) => {
     const ids = [...selected];
     if (!ids.length) { toast('Nothing selected', 'info'); return; }
-    try { await fn(ids); if (invalidateKey) invalidate(invalidateKey); toast(label, 'success'); returnToLibrary(); }
+    try { await fn(ids); dropCached(); toast(label, 'success'); returnToLibrary(); }
     catch (e) { toast(e.message, 'error'); }
   };
   const monitor = (bool) => doAction(
@@ -121,7 +122,7 @@ export function bulkLibrary(root, opts) {
       onProgress: ({ done }) => { bar.style.width = pct((done / total) * 100); progressText.textContent = `${done} / ${total}`; },
     });
     const summary = summarizeBatch(results);
-    if (invalidateKey) invalidate(invalidateKey);
+    dropCached();
     if (!summary.failed) {
       closeModal();
       toast(`Searching ${summary.succeeded} ${summary.succeeded === 1 ? noun : `${noun}${isSeries ? '' : 's'}`}`, 'success');
@@ -187,7 +188,7 @@ export function bulkLibrary(root, opts) {
       const key = isSeries ? 'seriesIds' : 'movieIds';
       try {
         await arr.put(isSeries ? 'series/editor' : 'movie/editor', { [key]: ids, tags: [tagId], applyTags: mode });
-        if (invalidateKey) invalidate(invalidateKey);
+        dropCached();
         toast(`Tag ${mode === 'add' ? 'added to' : 'removed from'} ${ids.length} item(s)`, 'success');
         closeModal();
       } catch (e) { toast(e.message, 'error'); }
@@ -219,7 +220,7 @@ export function bulkLibrary(root, opts) {
       const key = isSeries ? 'seriesIds' : 'movieIds';
       try {
         await arr.put(isSeries ? 'series/editor' : 'movie/editor', { [key]: ids, rootFolderPath, moveFiles: moveChk.checked });
-        if (invalidateKey) invalidate(invalidateKey);
+        dropCached();
         toast(`Moved ${ids.length} item(s) to ${rootFolderPath}${moveChk.checked ? ' (files moved)' : ' (re-pointed)'}`, 'success');
         closeModal(); returnToLibrary();
       } catch (e) { toast(e.message, 'error'); }

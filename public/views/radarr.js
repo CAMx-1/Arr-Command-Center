@@ -12,8 +12,8 @@ import { roleAllows } from '../lib/roleUi.js';
 import { isLocalMode } from '../lib/connections.js';
 import { hive, virtualHive, posterHexCard, pagedLibrary } from '../lib/hive.js';
 import { viewToggle, effectiveMode } from '../lib/viewMode.js';
-import { cachedGet, cachedList, invalidate } from '../lib/cache.js';
-import { libraryFetcher } from '../lib/arrLibrary.js';
+import { cachedGet, cachedList } from '../lib/cache.js';
+import { gridFetcher, gridKey, invalidateLibrary, libraryKeys, withFullItem } from '../lib/arrLibrary.js';
 import { queueActions, removeWithUndo } from '../lib/queueActions.js';
 import { openLookupModal } from '../lib/lookupSearch.js';
 import { libraryFilter } from '../lib/libraryFilter.js';
@@ -86,7 +86,8 @@ function calRow(m, when) {
 async function tabMovies(root, arr, ctx) {
   mount(root, skeletonList());
   try {
-    const movies = [...await cachedList(`arr:${ctx.service.key}:movie`, libraryFetcher(ctx.api, ctx.service.key, 'movie'), 300000, 'Radarr movies')];
+    // The screen's list: what the grid, list and table show (lib/arrLibrary.js).
+    const movies = [...await cachedList(gridKey(ctx.service.key, 'movie'), gridFetcher(ctx.api, ctx.service.key, 'movie'), 300000, 'Radarr movies')];
     movies.sort((a, b) => a.title.localeCompare(b.title));
     if (!movies.length) return mount(root, empty('', 'No movies yet', 'Add a movie to get started', { label: '+ Add movie', onClick: () => openAddModal(arr, ctx) }));
     const mode = ['hex', 'list', 'table'].includes(ctx.params.mode) ? ctx.params.mode : effectiveMode(ctx.service.key);
@@ -109,7 +110,7 @@ async function tabMovies(root, arr, ctx) {
     const openInfo = (m) => {
       const img = (m.images || []).find((i) => i.coverType === 'poster');
       const rating = m.ratings && (m.ratings.tmdb?.value || m.ratings.imdb?.value || m.ratings.value);
-      openDetailModal(ctx, { mediaType: 'movie', tmdbId: m.tmdbId, fallback: { title: m.title, year: m.year, overview: m.overview, genres: m.genres, rating, runtime: m.runtime, posterUrl: img && (img.remoteUrl || img.url) } });
+      openDetailModal(ctx, { mediaType: 'movie', tmdbId: m.tmdbId, details: () => arr.get(`movie/${m.id}`), fallback: { title: m.title, year: m.year, overview: m.overview, genres: m.genres, rating, runtime: m.runtime, posterUrl: img && (img.remoteUrl || img.url) } });
     };
     const columns = [
       { key: 'title', label: 'Title', value: (m) => m.title },
@@ -140,7 +141,7 @@ async function tabMovies(root, arr, ctx) {
       }),
       savedViewsControl(ctx),
       h('button', { class: 'btn sm', title: 'Bulk select', onclick: () => bulkLibrary(root, {
-        items: movies, filteredItems, kind: 'movie', arr, invalidateKey: `arr:${ctx.service.key}:movie`,
+        items: movies, filteredItems, kind: 'movie', arr, invalidateKey: libraryKeys(ctx.service.key, 'movie'),
         mode, columns, sortKey, direction, scope: ctx.service.key, initialSelectedIds: [...selected.keys()],
         onExit: () => tabMovies(root, arr, ctx),
       }) }, '☑ Select'),
@@ -157,13 +158,13 @@ function movieHex(m, arr, ctx) {
   const url = img && (img.remoteUrl || img.url);
   const rating = m.ratings && (m.ratings.tmdb?.value || m.ratings.imdb?.value || m.ratings.value);
   const actions = actionGroup([
-    { label: 'Info', title: 'Storage & file info', onClick: () => openArrFileInfo(ctx.service.label, false, m, null, ctx) },
+    { label: 'Info', title: 'Storage & file info', onClick: () => withFullItem(arr, 'movie', m, (full) => openArrFileInfo(ctx.service.label, false, full, null, ctx)) },
     { label: 'Search', title: 'Interactive search', primary: true, onClick: () => openReleaseSearch(ctx, ctx.service.key, `movieId=${m.id}`, `${m.title} (${m.year})`) },
     { label: 'Auto', title: 'Automatic search', onClick: async () => {
       try { await arr.post('command', { name: 'MoviesSearch', movieIds: [m.id] }); toast(`Searching for ${m.title}`, 'success'); }
       catch (e2) { toast(e2.message, 'error'); }
     } },
-    { label: 'Edit', title: 'Edit / delete', onClick: () => openEditMovie(arr, ctx, m) },
+    { label: 'Edit', title: 'Edit / delete', onClick: () => withFullItem(arr, 'movie', m, (full) => openEditMovie(arr, ctx, full)) },
   ], { sheetTitle: m.title });
   return posterHexCard({
     posterUrl: url,
@@ -174,7 +175,7 @@ function movieHex(m, arr, ctx) {
     ],
     actions,
     onClick: () => openDetailModal(ctx, {
-      mediaType: 'movie', tmdbId: m.tmdbId,
+      mediaType: 'movie', tmdbId: m.tmdbId, details: () => arr.get(`movie/${m.id}`),
       fallback: { title: m.title, year: m.year, overview: m.overview, genres: m.genres, rating, runtime: m.runtime, posterUrl: url },
     }),
   });
@@ -184,7 +185,7 @@ function movieRow(m, arr, ctx) {
   const img = (m.images || []).find((i) => i.coverType === 'poster');
   const rating = m.ratings && (m.ratings.tmdb?.value || m.ratings.imdb?.value || m.ratings.value);
   const openInfo = () => openDetailModal(ctx, {
-    mediaType: 'movie', tmdbId: m.tmdbId,
+    mediaType: 'movie', tmdbId: m.tmdbId, details: () => arr.get(`movie/${m.id}`),
     fallback: { title: m.title, year: m.year, overview: m.overview, genres: m.genres, rating, runtime: m.runtime, posterUrl: img && (img.remoteUrl || img.url) },
   });
   return h('div', { class: 'row clickable', onclick: openInfo },
@@ -200,13 +201,13 @@ function movieRow(m, arr, ctx) {
       ),
     ),
     actionGroup([
-      { label: 'Info', title: 'Storage & file info', onClick: () => openArrFileInfo(ctx.service.label, false, m, null, ctx) },
+      { label: 'Info', title: 'Storage & file info', onClick: () => withFullItem(arr, 'movie', m, (full) => openArrFileInfo(ctx.service.label, false, full, null, ctx)) },
       { label: 'Interactive', title: 'Interactive search', primary: true, onClick: () => openReleaseSearch(ctx, ctx.service.key, `movieId=${m.id}`, `${m.title} (${m.year})`) },
       { label: 'Auto', title: 'Automatic search', onClick: async () => {
         try { await arr.post('command', { name: 'MoviesSearch', movieIds: [m.id] }); toast(`Searching for ${m.title}`, 'success'); }
         catch (e2) { toast(e2.message, 'error'); }
       } },
-      { label: 'Edit', title: 'Edit / delete', onClick: () => openEditMovie(arr, ctx, m) },
+      { label: 'Edit', title: 'Edit / delete', onClick: () => withFullItem(arr, 'movie', m, (full) => openEditMovie(arr, ctx, full)) },
     ], { sheetTitle: m.title }),
   );
 }
@@ -312,7 +313,7 @@ async function confirmAdd(r, arr, ctx) {
       monitored: true,
       addOptions: { searchForMovie: searchChk.checked },
     };
-    try { await arr.post('movie', payload); setAddDefaults(ctx.service.key, { qualityProfileId: payload.qualityProfileId, rootFolderPath: payload.rootFolderPath, monitored: true, searchOnAdd: searchChk.checked }); invalidate(`arr:${ctx.service.key}:movie`); toast(`Added ${r.title}`, 'success'); closeModal(); ctx.reload(); }
+    try { await arr.post('movie', payload); setAddDefaults(ctx.service.key, { qualityProfileId: payload.qualityProfileId, rootFolderPath: payload.rootFolderPath, monitored: true, searchOnAdd: searchChk.checked }); invalidateLibrary(ctx.service.key, 'movie'); toast(`Added ${r.title}`, 'success'); closeModal(); ctx.reload(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -350,7 +351,7 @@ async function openEditMovie(arr, ctx, m) {
     const payload = { ...m, monitored: monitorChk.checked, qualityProfileId: Number(profileSel.value) || m.qualityProfileId, tags: tagIds };
     try {
       await arr.put(`movie/${m.id}`, payload);
-      invalidate(`arr:${ctx.service.key}:movie`);
+      invalidateLibrary(ctx.service.key, 'movie');
       toast(`Saved ${m.title}`, 'success'); closeModal(); ctx.reload();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -360,7 +361,7 @@ async function openEditMovie(arr, ctx, m) {
     onConfirm: async () => {
       try {
         await arr.del(`movie/${m.id}?deleteFiles=${deleteFilesChk.checked}&addImportListExclusion=false`);
-        invalidate(`arr:${ctx.service.key}:movie`);
+        invalidateLibrary(ctx.service.key, 'movie');
         toast(`Removed ${m.title}`, 'success'); closeModal(); ctx.reload();
       } catch (e) { toast(e.message, 'error'); }
     },

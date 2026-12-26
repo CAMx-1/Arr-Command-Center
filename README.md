@@ -1115,7 +1115,10 @@ signals the change straight away. The iOS local-only mode keeps polling.
 **Libraries in memory** — the server keeps every series, movie, artist and author from Sonarr,
 Radarr, Whisparr, Lidarr and Readarr (Chaptarr) in memory, read once when it starts. Pages get a
 library at once instead of waiting for the app to build it, and the Overview's counts come from
-the same copy. Each device keeps its own copy and only asks whether it changed; when it hasn't,
+the same copy. The Sonarr and Radarr screens get a shorter list with what they show of each
+title (`/api/library/<service>/grid`, about a tenth of the size); details, file info, seasons,
+search and edit read that title in full from the app first. Each device keeps its own copy and
+only asks whether it changed; when it hasn't,
 the answer is a few hundred bytes instead of the list (`ETag` / `304 Not Modified`). The copy
 stays current from Instant updates (an import, rename, add or delete reads just that item again)
 and from changes made in Arr Command Center. Edits made in an app's own pages send no webhook,
