@@ -11,10 +11,25 @@ const qbitWget = (url, event) => `wget -q -O /dev/null --post-data= "${url}?even
 const apprise = (url) => { try { const u = new URL(url); return `${u.protocol === 'https:' ? 'jsons' : 'json'}://${u.host}${u.pathname}`; } catch { return url; } };
 const TAUTULLI_JSON = '{"event": "{action}", "title": "{title}", "user": "{username}"}';
 
+// The address the apps use to reach this server, remembered on this device
+// (shared with the Overview's "connect" card).
+export function webhookBase() {
+  try { return localStorage.getItem(BASE_KEY) || location.origin; } catch { return location.origin; }
+}
+export function saveWebhookBase(value) {
+  try { localStorage.setItem(BASE_KEY, String(value || '').trim()); } catch { /* ignore */ }
+}
+// "Add to …": the server creates the webhook in the app (Settings → Connect).
+// The *arrs test it while saving, so an address they can't reach fails here.
+export function installWebhook(key, base) {
+  return api.sendJson(`/api/webhooks/${encodeURIComponent(key)}/install`, { baseUrl: String(base || '').trim().replace(/\/+$/, '') });
+}
+export const installedMessage = (label, r) => (r.already ? `${label} already has it` : r.updated ? `Updated the webhook in ${label}` : `Added a webhook to ${label} (Settings → Connect)`);
+
 export function webhooksCard() {
   const card = h('div', { class: 'card', id: 'webhooks-panel' }, h('div', { class: 'dim' }, 'Loading…'));
-  const baseInput = h('input', { class: 'input', type: 'url', value: localStorage.getItem(BASE_KEY) || location.origin, placeholder: 'http://192.168.1.10:7373', style: { flex: '1', minWidth: '220px' } });
-  baseInput.addEventListener('change', () => { try { localStorage.setItem(BASE_KEY, baseInput.value.trim()); } catch { /* ignore */ } load(); });
+  const baseInput = h('input', { class: 'input', type: 'url', value: webhookBase(), placeholder: 'http://192.168.1.10:7373', style: { flex: '1', minWidth: '220px' } });
+  baseInput.addEventListener('change', () => { saveWebhookBase(baseInput.value); load(); });
   const base = () => baseInput.value.trim().replace(/\/+$/, '');
   async function load() {
     let d;
@@ -24,9 +39,9 @@ export function webhooksCard() {
       const install = ARR.has(hk.type) ? h('button', { class: 'btn sm primary', onclick: async () => {
         install.disabled = true;
         try {
-          const r = await api.sendJson(`/api/webhooks/${encodeURIComponent(hk.key)}/install`, { baseUrl: base() });
+          const r = await installWebhook(hk.key, base());
           if (hk.type === 'qbittorrent') toast(`${hk.label} now calls this server when a torrent is ${r.events.join(' and when one is ')}${r.busy && r.busy.length ? ` (it already runs another program when a torrent is ${r.busy.join(', ')}, so that one was left alone)` : ''}`, 'success', 7000);
-          else toast(r.already ? `${hk.label} already has it` : r.updated ? `Updated the webhook in ${hk.label}` : `Added a webhook to ${hk.label} (Settings → Connect)`, 'success', 5000);
+          else toast(installedMessage(hk.label, r), 'success', 5000);
         }
         catch (e) { toast(`${hk.label}: ${e.message}`, 'error', 10000); }
         install.disabled = false;
@@ -48,7 +63,7 @@ export function webhooksCard() {
           : null;
       return h('div', { class: 'row', style: { alignItems: 'flex-start' } },
         h('div', { class: 'row-main' },
-          h('div', { class: 'row-title', style: { fontSize: '14px' } }, hk.label, ' ', hk.lastAt ? h('span', { class: 'pill ok' }, `last event ${fmtRelative(hk.lastAt)}${hk.lastEvent ? ` · ${hk.lastEvent}` : ''}`) : h('span', { class: 'pill muted' }, 'nothing received yet')),
+          h('div', { class: 'row-title', style: { fontSize: '14px' } }, hk.label, ' ', hk.lastAt ? h('span', { class: 'pill ok' }, `last event ${fmtRelative(hk.lastAt)}${hk.lastEvent ? ` · ${hk.lastEvent}` : ''}`) : h('span', { class: 'pill muted' }, hk.installedAt ? 'added, nothing received yet' : 'nothing received yet')),
           h('div', { class: 'mono', style: { fontSize: '11px', wordBreak: 'break-all', marginTop: '4px' } }, copyable(url, url)),
           steps),
         h('div', { class: 'row-actions', style: { flexWrap: 'wrap' } }, install, rotate));

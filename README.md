@@ -870,7 +870,9 @@ own search.
 **Instant updates** (Settings → Services → Instant updates, admins) — Sonarr, Radarr, Lidarr,
 Readarr, Whisparr, Prowlarr, Seerr and Tautulli can call a secret webhook address when something
 happens, so open pages update and notifications go out at once instead of on the next check (up
-to a minute), and the libraries kept in memory (below) take the change straight away.
+to a minute), and the libraries kept in memory (below) take the change straight away. Until a
+library app has called its address, admins see a card on the Overview with **Connect all**, which
+does **Add to …** for each of them (**Not now** hides it for those apps on that device).
 **Add to …** creates the webhook in an *arr app (its Settings → Connect) with every
 event it supports switched on. Seerr and Tautulli get short instructions, including the JSON body
 Tautulli needs. **New address** replaces the secret. Each app's row shows the last event received.

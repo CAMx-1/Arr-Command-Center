@@ -1034,6 +1034,7 @@ app.post('/api/webhooks/:key/install', express.json({ limit: '2kb' }), async (re
       const plan = qbitPrefsPlan(await qbitApi(svc, req.params.key, 'app/preferences'), url);
       if (!Object.keys(plan.set).length) return res.status(409).json({ error: 'qBittorrent already runs another program when a torrent finishes. Add the command below to that program yourself.', busy: plan.busy, command: qbitCommand(url, 'finished') });
       await qbitApi(svc, req.params.key, 'app/setPreferences', { form: { json: JSON.stringify(plan.set) } });
+      webhooks.markInstalled(req.params.key);
       return res.json({ ok: true, events: Object.keys(plan.set).filter((k) => k.endsWith('_program')).map((k) => (k === 'autorun_program' ? 'finished' : 'added')), busy: plan.busy });
     } catch (e) { return res.status(502).json({ error: e.message }); }
   }
@@ -1041,11 +1042,12 @@ app.post('/api/webhooks/:key/install', express.json({ limit: '2kb' }), async (re
   try {
     const existing = await serviceGet(svc, `api/${v}/notification`);
     const mine = (existing || []).find((n) => n.implementation === 'Webhook' && ((n.fields || []).find((f) => f.name === 'url') || {}).value === url);
-    if (mine) return res.json({ ok: true, already: true });
+    if (mine) { webhooks.markInstalled(req.params.key); return res.json({ ok: true, already: true }); }
     const old = (existing || []).find((n) => n.implementation === 'Webhook' && /\/api\/hooks\//.test(String(((n.fields || []).find((f) => f.name === 'url') || {}).value || '')));
     const body = arrWebhookNotification(await serviceGet(svc, `api/${v}/notification/schema`), url);
     if (old) await serviceRequest(svc, `api/${v}/notification/${old.id}`, { method: 'PUT', body: { ...body, id: old.id } });
     else await serviceRequest(svc, `api/${v}/notification`, { method: 'POST', body });
+    webhooks.markInstalled(req.params.key);
     res.json({ ok: true, updated: !!old });
   } catch (e) {
     const msg = e.body && (Array.isArray(e.body) ? e.body.map((x) => x.errorMessage).join('; ') : e.body.message);

@@ -36,6 +36,9 @@ export function createWebhooks({ cfg, store, onEvent = () => {}, now = () => Dat
     return all[key].token;
   }
   function rotate(key) { const all = read(); all[key] = { token: newToken(), count: 0 }; write(all); return all[key].token; }
+  // "Add to …" set it up in the app. Its first event (the *arrs send a test
+  // when the connection is saved) may not have arrived yet.
+  function markInstalled(key) { const all = read(); all[key] = { ...(all[key] || {}), installedAt: new Date(now()).toISOString() }; write(all); }
   function check(key, token) {
     const want = (read()[key] || {}).token;
     if (!want || typeof token !== 'string') return false;
@@ -58,9 +61,9 @@ export function createWebhooks({ cfg, store, onEvent = () => {}, now = () => Dat
 
   function list() {
     const all = read();
-    return services().map(([key, s]) => ({ key, label: s.label || key, type: s.type, path: `/api/hooks/${encodeURIComponent(key)}/${tokenFor(key)}`, lastAt: (all[key] || {}).lastAt || null, lastEvent: (all[key] || {}).lastEvent || null, count: (all[key] || {}).count || 0 }));
+    return services().map(([key, s]) => ({ key, label: s.label || key, type: s.type, path: `/api/hooks/${encodeURIComponent(key)}/${tokenFor(key)}`, lastAt: (all[key] || {}).lastAt || null, lastEvent: (all[key] || {}).lastEvent || null, count: (all[key] || {}).count || 0, installedAt: (all[key] || {}).installedAt || null }));
   }
-  return { receive, list, rotate, tokenFor, check };
+  return { receive, list, rotate, tokenFor, check, markInstalled };
 }
 
 // qBittorrent: the "run external program" command that calls the hook. It
