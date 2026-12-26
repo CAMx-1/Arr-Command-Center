@@ -3,6 +3,7 @@
 // the browser API wants ArrayBuffers, and the answer goes back as base64url.
 import { h, mount, toast, openModal, closeModal } from './ui.js';
 import { api } from './api.js';
+import { twoFactorCodeField } from './codeInput.js';
 
 const toBuf = (s) => { const b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
 const toB64u = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -60,10 +61,11 @@ export function confirmIdentity({ reason = 'Confirm it’s you to continue.' } =
         parts.push(h('div', { style: { margin: '0 0 10px' } }, b));
       }
       if (opts.methods.code || opts.methods.recovery) {
-        const input = h('input', { class: 'input', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: opts.methods.code ? 'Code from your authenticator app, or a recovery code' : 'A recovery code', style: { flex: '1', minWidth: '200px' } });
+        const { input, toggle } = twoFactorCodeField({ code: !!opts.methods.code, recovery: opts.methods.recovery !== false, style: { flex: '1', minWidth: '200px' } });
         const go = h('button', { class: 'btn sm', onclick: () => input.value.trim() && send({ code: input.value.trim() }, go) }, 'Confirm');
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
         parts.push(h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, input, go));
+        if (toggle) parts.push(h('div', { style: { marginTop: '4px' } }, toggle));
         setTimeout(() => input.focus(), 0);
       }
       if (parts.length === 1) parts.push(h('p', { class: 'dim' }, 'No way to confirm from here.'));

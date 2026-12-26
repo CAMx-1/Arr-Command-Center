@@ -494,6 +494,9 @@ html[data-theme="dark"] .hex-disk-fill {
 .btn.danger { color: var(--red); background: rgba(239, 68, 68, 0.12); }
 .btn.danger:hover { background: rgba(239, 68, 68, 0.2); }
 .btn.sm { padding: 7px 18px; font-size: 12px; min-width: 40px; }
+/* A secondary choice under a field, styled as a link ("Use a recovery code"). */
+.text-btn { background: none; border: 0; padding: 4px 0; color: var(--text-dim); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.text-btn:hover { color: var(--text); }
 /* .hex-btn is now the default look; kept as a no-op alias for the many call
    sites that request it explicitly. */
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }

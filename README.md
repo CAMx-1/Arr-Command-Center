@@ -326,6 +326,8 @@ security key, or a password manager that keeps passkeys). Setting up the app sho
 scan, a link that opens the app, and the key to type in. The first method you add gives you 10
 one-time recovery codes, shown once, and signs out your other browsers. A code is accepted 30
 seconds either side of now and only once; five wrong codes pause code entry for a few minutes.
+The code field opens the number pad; **Use a recovery code** under it switches to the normal
+keyboard, as recovery codes have letters.
 Passkeys need the server on https (or `localhost`) and only work on the address they were made
 on. Removing a passkey, turning two-factor off or making new recovery codes asks you to confirm
 it's you first. If you lose your phone and your recovery codes, stop the server, remove your

@@ -295,13 +295,35 @@ function showCodeStep(methods) {
   form.autocomplete = 'off';
   const label = document.createElement('p');
   label.className = 'dim';
-  label.textContent = methods.code ? 'Enter the 6-digit code from your authenticator app, or a recovery code.' : 'Or enter one of your recovery codes.';
   const input = document.createElement('input');
-  input.className = 'input'; input.id = 'mfa-code'; input.inputMode = 'numeric'; input.autocomplete = 'one-time-code';
-  input.placeholder = '123456'; input.maxLength = 11; input.setAttribute('aria-label', 'Two-factor code');
+  input.className = 'input'; input.id = 'mfa-code'; input.maxLength = 11; input.setAttribute('aria-label', 'Two-factor code');
+  input.setAttribute('autocapitalize', 'none'); input.setAttribute('autocorrect', 'off'); input.spellcheck = false;
+  // Recovery codes have letters and a dash (1a2b3-c4d5e), which the number
+  // pad can't type, so the field switches to the normal keyboard for them.
+  // iPhones only change the keyboard when the field is focused again.
+  const toggle = methods.code && methods.recovery !== false ? document.createElement('button') : null;
+  const setRecovery = (on) => {
+    input.inputMode = on ? 'text' : 'numeric';
+    input.autocomplete = on ? 'off' : 'one-time-code';
+    input.placeholder = on ? '1a2b3-c4d5e' : '123456';
+    label.textContent = !methods.code ? 'Or enter one of your recovery codes.'
+      : on ? 'Enter one of your recovery codes.' : 'Enter the 6-digit code from your authenticator app.';
+    if (toggle) toggle.textContent = on ? 'Use the code from your app' : 'Use a recovery code';
+  };
+  setRecovery(!methods.code);
+  if (toggle) {
+    toggle.type = 'button'; toggle.className = 'login-link'; toggle.id = 'mfa-recovery';
+    toggle.addEventListener('click', () => {
+      input.blur();
+      setRecovery(input.inputMode !== 'text');
+      input.value = '';
+      input.focus();
+    });
+  }
   const go = document.createElement('button');
   go.className = 'btn primary login-btn'; go.type = 'submit'; go.textContent = 'Continue';
   form.append(label, input, go);
+  if (toggle) form.append(toggle);
   face.insertBefore(form, statusEl);
   setStatus('');
   const finish = (d) => {

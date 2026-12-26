@@ -4,6 +4,7 @@ import { h, mount, toast, fmtRelative, copyable } from './ui.js';
 import { api } from './api.js';
 import { qrSvg } from './qr.js';
 import { passkeyProblem, createPasskey, withVerification } from './passkeys.js';
+import { twoFactorCodeField } from './codeInput.js';
 
 const defaultPasskeyName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Mac OS X/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android phone' : /Windows/.test(u) ? 'Windows PC' : 'This device'; };
 
@@ -22,11 +23,13 @@ export function accountSecurityCard() {
 
   // Inline "enter a code" prompt used by turn-off and new recovery codes.
   function codePrompt(label, run) {
-    const input = h('input', { class: 'input', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code from your app, or a recovery code', style: { flex: '1', minWidth: '200px' } });
+    const { input, toggle } = twoFactorCodeField({ style: { flex: '1', minWidth: '200px' } });
     const go = h('button', { class: 'btn sm primary', onclick: async () => { go.disabled = true; try { await run(input.value.trim()); } catch (e) { toast(e.message, 'error'); } go.disabled = false; } }, label);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
     setTimeout(() => input.focus(), 0);
-    return h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, input, go);
+    return h('div', { style: { marginTop: '8px' } },
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, input, go),
+      h('div', { style: { marginTop: '4px' } }, toggle));
   }
   function showRecovery(codes, slot) {
     const text = codes.join('\n');
