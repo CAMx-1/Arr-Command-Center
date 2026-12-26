@@ -388,6 +388,8 @@ button { font-family: inherit; cursor: pointer; }
    home.js shrinks a row a little (--fit) when it's still wider than the
    hexagon at its height. */
 .hex-stats .stat-value, .hex-stats .stat-label { white-space: nowrap; }
+/* A number still on its way (the Overview's library tiles). */
+.hex-stats .stat-value.stat-pending { opacity: 0.4; }
 .hex-stats .stat-unit { font-size: 0.72em; font-weight: 700; letter-spacing: 0; }
 .hex-stats[style*="--fit"] { transform: scale(var(--fit)); }
 /* System-monitor hexes: tinted to read as "part of, but distinct from" the

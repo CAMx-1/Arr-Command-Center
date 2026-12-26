@@ -1091,6 +1091,30 @@ async function libraryCount(ctx, svc, countList) {
   return { count: result.data.count, refresh };
 }
 
+// A library app's hexagon: how many it has, and its queue. Each number shows
+// as soon as it's known (the count is usually instant, from this device or
+// the server's memory, while the queue asks the app), so a slow queue doesn't
+// leave the count blank. A refresh keeps the numbers until new ones arrive.
+// A count that fails rejects, and the tile says its stats are unavailable.
+function pendingStat(label) {
+  const node = stat('…', label);
+  node.querySelector('.stat-value').classList.add('stat-pending');
+  return node;
+}
+async function libraryTile(el, label, countP, queueP) {
+  if (el.dataset.tile !== 'library' || el.querySelectorAll('.stat-value').length !== 2) {
+    el.dataset.tile = 'library';
+    mount(el, pendingStat(label), pendingStat('Queue'));
+  }
+  const [countEl, queueEl] = el.querySelectorAll('.stat-value');
+  const show = (node, value) => { node.classList.remove('stat-pending'); setStatValue(node, value); };
+  const queued = queueP.then((n) => show(queueEl, n));
+  const lib = await countP;
+  show(countEl, lib.count);
+  lib.refresh?.then((n) => show(countEl, n)).catch(() => { /* keep the last count */ });
+  await queued;
+}
+
 async function hydrateCardStats(svc, ctx) {
   const { api } = ctx;
   const el = document.getElementById(`stats-${svc.key}`);
@@ -1099,29 +1123,19 @@ async function hydrateCardStats(svc, ctx) {
     if (svc.type === 'sonarr' || svc.type === 'radarr' || svc.type === 'whisparr') {
       const arr = api.arr(svc.key);
       const path = svc.type === 'radarr' ? 'movie' : 'series';
-      const [lib, queue] = await Promise.all([
+      await libraryTile(el, svc.type === 'radarr' ? 'Movies' : 'Series',
         // Local-only mode counts the library it shares (and persists) with
         // the Sonarr/Radarr views and Search.
         libraryCount(ctx, svc, async () => {
           const items = await cachedGet(`arr:${svc.key}:${path}`, libraryFetcher(api, svc.key, path), 300000);
           return Array.isArray(items) ? items.length : 0;
         }),
-        arr.get('queue').catch(() => ({ records: [] })),
-      ]);
-      const q = (queue && queue.records) ? queue.records.length : 0;
-      const paint = (count) => { if (el.isConnected) mount(el, stat(count, svc.type === 'radarr' ? 'Movies' : 'Series'), stat(q, 'Queue')); };
-      paint(lib.count);
-      lib.refresh?.then(paint).catch(() => { /* keep the last count */ });
+        arr.get('queue').then((queue) => ((queue && queue.records) ? queue.records.length : 0), () => 0));
     } else if (svc.type === 'lidarr' || svc.type === 'readarr' || svc.type === 'bindery') {
       const manager = createBookServiceClient(api, svc);
-      const [lib, queue] = await Promise.all([
+      await libraryTile(el, svc.type === 'lidarr' ? 'Artists' : 'Authors',
         libraryCount(ctx, svc, async () => { const items = await manager.library(); return Array.isArray(items) ? items.length : 0; }),
-        manager.queue().catch(() => []),
-      ]);
-      const q = Array.isArray(queue) ? queue.length : 0;
-      const paint = (count) => { if (el.isConnected) mount(el, stat(count, svc.type === 'lidarr' ? 'Artists' : 'Authors'), stat(q, 'Queue')); };
-      paint(lib.count);
-      lib.refresh?.then(paint).catch(() => { /* keep the last count */ });
+        manager.queue().then((queue) => (Array.isArray(queue) ? queue.length : 0), () => 0));
     } else if (svc.type === 'overseerr') {
       const cacheKey = `acc:overview:v1:${overviewScope(ctx)}:seerr-count:${svc.key}`;
       const renderCounts = (counts) => {
